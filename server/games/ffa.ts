@@ -27,10 +27,10 @@ export class TntRun extends Room {
   override onStart() { for (const p of this.active) { p.djump = 3; this.sendCaps(p); this.place(p, ...this.map.spawns[p.d.spawn ?? 0]!); } this.title('¡Corre!', 'El suelo no te esperará', '#ffb04a'); }
   override onTick() {
     if (this.elapsed() < 2.5) return;
-    for (const p of this.living) if (p.grounded) for (const [x, y, z] of supports(p.x, p.y, p.z)) {
+    for (const p of this.living) { const at = p.touched ?? (p.grounded ? [p.x, p.y, p.z] as const : null); p.touched = null; if (at) for (const [x, y, z] of supports(...at)) {
       const id = this.world.get(x, y, z), k = key(x, y, z); if (!id || this.doomed.has(k)) continue;
       this.doomed.add(k); this.after(0.38, () => { this.set(x, y, z, 0); this.set(x, y - 1, z, 0); this.fx('crumble', x + 0.5, y, z + 0.5, id); });
-    }
+    } }
   }
   override canHurt(_v: Player, h: Hurt) { return h.cause === 'void'; }
   override deathText(v: Player) { return `${v.name} ha caído. Quedan ${this.living.length}`; }

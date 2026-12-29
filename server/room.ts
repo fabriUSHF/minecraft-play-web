@@ -4,7 +4,7 @@ import { B, BLOCKS, SOLID, isBed } from '../shared/blocks.ts';
 import { I, digTime, isPlaceable, itemDef, type Slot } from '../shared/items.ts';
 import type { GameMap, P3, P4 } from '../shared/maps/types.ts';
 import { modeInfo, type ModeId } from '../shared/modes.ts';
-import { EYE, EYE_SNEAK, GRAVITY, HEIGHT, JUMP, WIDTH, bodyCollides, lookDir, newBody, onGround, step, type Body, type Input } from '../shared/physics.ts';
+import { EYE, EYE_SNEAK, GRAVITY, HEIGHT, JUMP, WIDTH, bodyCollides, lookDir, newBody, onGround, step, supports, type Body, type Input } from '../shared/physics.ts';
 import { F, TICK, encodeSnap, type C2S, type DropInfo, type EntInfo, type Label, type MoveMsg, type ResultRow, type RoomInfo, type RoomState, type S2C, type Sidebar, type Snap } from '../shared/protocol.ts';
 import { raycast, rayBox, type World } from '../shared/world.ts';
 import type { MatchRow } from './accounts.ts';
@@ -265,6 +265,8 @@ export abstract class Room {
     // 2) Altura: no se puede subir más que un salto ni quedarse flotando.
     const ground = onGround(this.world, m.x, m.y, m.z, 0.1), wet = this.world.get(Math.floor(m.x), Math.floor(m.y + 0.3), Math.floor(m.z)) === B.WATER || this.world.get(Math.floor(p.x), Math.floor(p.y + 0.3), Math.floor(p.z)) === B.WATER;
     if (!ground && !wet) {
+      // Saltando sin parar, el contacto con el suelo cae entre dos mensajes: se deduce del rebote.
+      if (!p.grounded && p.lastDy < 0 && dy > p.lastDy + 0.05) { const top = this.surface(p, m); if (top !== null) { this.fell(p, p.peak - top); if (!p.alive) return; p.groundY = p.peak = top; p.lift = 0; p.airMsgs = 0; p.airFrom = now; p.touched = [m.x, top, m.z]; this.onStep(p); if (p.tpSeq !== m.seq) return; } }
       if (p.grounded) { p.airMsgs = 0; p.airFrom = now; }
       p.airMsgs++;
       const t = Math.max(0, Math.min(p.airMsgs * 0.05, (now - p.airFrom) / 1000) - 0.15);
@@ -283,14 +285,21 @@ export abstract class Room {
       }
     }
     if (!this.canBeAt(p, m.x, m.y, m.z)) return this.correct(p);
-    p.x = m.x; p.y = m.y; p.z = m.z;
+    p.x = m.x; p.y = m.y; p.z = m.z; p.lastDy = dy;
     p.hist.push({ t: now, x: p.x, y: p.y, z: p.z }); if (p.hist.length > 10) p.hist.shift();
     if (ground || wet) {
       const fall = p.peak - p.y, slime = this.world.get(Math.floor(p.x), Math.floor(p.y - 0.2), Math.floor(p.z)) === B.SLIME;
-      if (!p.grounded && !wet && !slime && fall > 3.5 && this.fallDamage && this.state === 'playing') this.hurt(p, Math.floor(fall - 3), { cause: 'fall' });
+      if (!p.grounded && !wet && !slime) this.fell(p, fall);
       p.lift = slime && fall > 1 ? Math.max(0, fall - 0.5) : 0; p.grounded = true; p.groundY = p.peak = p.y; if (ground) p.boost = Math.max(0, p.boost - dt * 6);
       this.onStep(p);
     } else { p.grounded = false; p.peak = Math.max(p.peak, p.y); }
+  }
+  private fell(p: Player, d: number) { if (d > 3.5 && this.fallDamage && this.state === 'playing') this.hurt(p, Math.floor(d - 3), { cause: 'fall' }); }
+  /** Superficie más alta a menos de un bloque bajo los pies, en la posición anterior o en la nueva. */
+  private surface(a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }): number | null {
+    const low = Math.min(a.y, b.y); let best: number | null = null;
+    for (const q of [a, b]) for (const [x, , z] of supports(q.x, low, q.z)) for (const y of [Math.floor(low), Math.floor(low) - 1]) { const id = this.world.get(x, y, z); if (!SOLID[id]) continue; const t = y + BLOCKS[id]!.box[4]; if (t <= low + 0.05 && t >= low - 1 && (best === null || t > best)) best = t; }
+    return best;
   }
   private correct(p: Player) { p.tpSeq = (p.tpSeq + 1) & 255; p.send({ t: 'tp', seq: p.tpSeq, x: p.x, y: p.y, z: p.z }); }
   place(p: Player, x: number, y: number, z: number, yaw = p.yaw) {

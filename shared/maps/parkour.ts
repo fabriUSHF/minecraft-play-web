@@ -34,6 +34,7 @@ export function parkourMap(): ParkourMap {
     for (let i = 1; i <= st.n; i++) {
       const last = i === st.n, pad = i % 12 === 0 || last;
       let gap = r.int(st.gap[0], st.gap[1]), dy = r.chance(st.up) ? 1 : r.chance(0.3) ? -1 : 0, dz = r.int(-st.turn, st.turn);
+      if (dy > 0 && w.get(x, y, z) === B.STONE_SLAB) dy = 0; // Desde media losa no se sube un bloque.
       if (y > HY + 22) dy = Math.min(dy, 0); if (y < HY - 4) dy = Math.max(dy, 0);
       // Los bordes del carril obligan a girar.
       if (Math.abs(z + dz - (z0 + lane)) > 5) dz = -dz;

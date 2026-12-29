@@ -12,7 +12,7 @@
     "build": "vite build",
     "start": "node server/main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test \"tests/*.test.ts\"",
+    "test": "TEST_MODE=1 node --test \"tests/*.test.ts\"",
     "test:e2e": "node tests/e2e/browser.mjs"
   },
   "dependencies": {

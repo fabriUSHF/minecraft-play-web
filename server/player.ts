@@ -11,7 +11,9 @@ export class Player {
   team = -1; alive = true; spec = false; away = false;
   kills = 0; deaths = 0; score = 0;
   // Movimiento
-  tpSeq = 0; lastMove = 0; hBudget = 6; boost = 0; groundY = 0; lift = 0; airMsgs = 0; airFrom = 0; peak = 0; grounded = true;
+  tpSeq = 0; lastMove = 0; hBudget = 6; boost = 0; groundY = 0; lift = 0; airMsgs = 0; airFrom = 0; peak = 0; grounded = true; lastDy = 0;
+  /** Contacto con el suelo deducido entre dos mensajes. */
+  touched: [number, number, number] | null = null;
   hist: { t: number; x: number; y: number; z: number }[] = [];
   moved = true;
   // Capacidades
