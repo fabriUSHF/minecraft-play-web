@@ -1,4 +1,4 @@
-import { B, BLOCKS, OPAQUE, SOLID } from './blocks.ts';
+import { B, BLOCKS, OPAQUE, SOLID, hasFront, turned } from './blocks.ts';
 import type { Rng } from './rng.ts';
 
 export interface Hit { x: number; y: number; z: number; nx: number; ny: number; nz: number; dist: number; id: number }
@@ -21,6 +21,17 @@ export class World {
   top(x: number, z: number, from = this.sy - 1) {
     for (let y = from; y >= 0; y--) if (this.solid(x, y, z)) return y + 1;
     return 0;
+  }
+
+  /** Gira cofres, hornos y calabazas de un mapa recién generado hacia el lado más despejado. */
+  orient() {
+    const front = Uint8Array.from(BLOCKS, (b) => (hasFront(b.id) ? 1 : 0));
+    for (let i = 0; i < this.data.length; i++) if (front[this.data[i]!]) {
+      const x = i % this.sx, z = Math.floor(i / this.sx) % this.sz, y = Math.floor(i / (this.sx * this.sz)); let best = 0, far = -1;
+      for (const [f, dx, dz] of [[0, 0, 1], [2, 0, -1], [1, 1, 0], [3, -1, 0]] as const) { let n = 0; while (n < 5 && this.inside(x + dx * (n + 1), y, z + dz * (n + 1)) && !this.solid(x + dx * (n + 1), y, z + dz * (n + 1))) n++; if (n > far) { far = n; best = f; } }
+      this.data[i] = turned(this.data[i]!, best);
+    }
+    return this;
   }
 
   // --- Herramientas de construcción de mapas ---

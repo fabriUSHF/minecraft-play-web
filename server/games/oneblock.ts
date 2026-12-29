@@ -1,4 +1,4 @@
-import { B } from '../../shared/blocks.ts';
+import { B, BASE } from '../../shared/blocks.ts';
 import { I } from '../../shared/items.ts';
 import { oneblockMap, type OneBlockMap } from '../../shared/maps/arenas.ts';
 import type { Sidebar } from '../../shared/protocol.ts';
@@ -44,7 +44,7 @@ export class OneBlock extends Room {
     }
     if (c.total % 14 === 0) { const s = Inv.emptyInv(27); for (const [i, n] of ph.loot) if (Math.random() < 0.75) s[Math.floor(Math.random() * 27)] = [i, n]; this.set(x, y, z, B.CHEST); this.chests.set(key(x, y, z), { s, tier: -1, p: [x, y, z] }); }
     else { const t = ph.blocks.reduce((a, b) => a + b[1], 0); let r = Math.random() * t; this.set(x, y, z, (ph.blocks.find((b) => (r -= b[1]) < 0) ?? ph.blocks[0]!)[0]); }
-    if (id !== B.CHEST) super.onBroken(p, x, y + 1, z, id); // Después de reponer el bloque: el objeto cae encima.
+    if (BASE[id] !== B.CHEST) super.onBroken(p, x, y + 1, z, id); // Después de reponer el bloque: el objeto cae encima.
     if (c.total > 12 && c.total % 9 === 0) { const kind = ph.mobs[Math.floor(Math.random() * ph.mobs.length)]!; for (let i = 0; i < 20; i++) { const mx = x + Math.floor(Math.random() * 9) - 4, mz = z + Math.floor(Math.random() * 9) - 4; if ((mx !== x || mz !== z) && this.world.solid(mx, y, mz) && !this.world.get(mx, y + 1, mz) && !this.world.get(mx, y + 2, mz)) { this.spawnMob(kind, mx + 0.5, y + 1, mz + 0.5); break; } } }
   }
   override canExplode(x: number, y: number, z: number) { return !this.cores.some((c) => c.x === x && c.y === y && c.z === z); }

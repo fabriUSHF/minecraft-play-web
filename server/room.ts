@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
-import { B, BLOCKS, SOLID, isBed } from '../shared/blocks.ts';
+import { B, BASE, BLOCKS, SOLID, isBed, toward } from '../shared/blocks.ts';
 import { I, digTime, isPlaceable, itemDef, type Slot } from '../shared/items.ts';
 import type { GameMap, P3, P4 } from '../shared/maps/types.ts';
 import { modeInfo, type ModeId } from '../shared/modes.ts';
@@ -64,7 +64,7 @@ export abstract class Room {
   roster = new Map<number, Player>();
 
   constructor(mode: ModeId, map: GameMap, hub: RoomHost, o: RoomOpts) {
-    this.mode = mode; this.map = map; this.world = map.world; this.hub = hub;
+    this.mode = mode; this.map = map; this.world = map.world.orient(); this.hub = hub;
     this.id = o.id; this.code = o.code; this.priv = o.priv; this.variant = o.variant; this.host = o.host;
     const info = modeInfo(mode); if (info) { this.min = info.min; this.max = info.max; }
     for (const c of map.chests) this.chests.set(key(...c.p), { s: Inv.emptyInv(27), tier: c.tier, p: c.p });
@@ -342,7 +342,7 @@ export abstract class Room {
     if (!isPlaceable(id) || !w.inside(x, y, z) || !free || !touch || !this.near(p, x, y, z) || !p.acts.take() || !this.mayEdit(p) || this.bodyIn(x, y, z, id) || !this.canPlace(p, x, y, z, id)) { if (this.mayEdit(p) && isPlaceable(id)) p.send({ t: 'bar', text: 'Ahí no se puede construir' }); p.send({ t: 'set', b: [x, y, z, old] }); p.invDirty = true; return; }
     if (!p.creative) this.spend(p);
     if (id === B.TNT && !p.creative && this.primeTnt) { p.send({ t: 'set', b: [x, y, z, 0] }); this.addTnt(x, y, z, p); return; }
-    this.set(x, y, z, id);
+    this.set(x, y, z, toward(id, p.yaw));
     if (id === B.CHEST) this.chests.set(key(x, y, z), { s: Inv.emptyInv(27), tier: -1, p: [x, y, z] });
     this.cast({ t: 'swing', id: p.id }, p); this.cast({ t: 'fx', k: 'place', x: x + 0.5, y: y + 0.5, z: z + 0.5, d: id }, p);
     this.onPlaced(p, x, y, z, id);
@@ -368,7 +368,7 @@ export abstract class Room {
     for (let a = -c; a <= c; a++) for (let b = -c; b <= c; b++) for (let d = -c; d <= c; d++) {
       const q = Math.hypot(a, b, d) + Math.random() * 0.8; if (q > r) continue;
       const bx = Math.floor(x) + a, by_ = Math.floor(y) + b, bz = Math.floor(z) + d, id = this.world.get(bx, by_, bz);
-      if (id && BLOCKS[id]!.hard < 20 && !isBed(id) && id !== B.CHEST && this.canExplode(bx, by_, bz, id)) this.set(bx, by_, bz, 0);
+      if (id && BLOCKS[id]!.hard < 20 && !isBed(id) && BASE[id] !== B.CHEST && this.canExplode(bx, by_, bz, id)) this.set(bx, by_, bz, 0);
     }
     for (const p of this.living) {
       const dx = p.x - x, dy = p.y + 0.9 - y, dz = p.z - z, d = Math.hypot(dx, dy, dz); if (d > r + 2.2) continue;
@@ -572,7 +572,7 @@ export abstract class Room {
   private useBlock(p: Player, x: number, y: number, z: number) {
     const id = this.world.get(x, y, z), k = key(x, y, z);
     if (this.onUseBlock(p, x, y, z, id)) return;
-    if (id === B.CHEST && this.state === 'playing') { const c = this.chests.get(k); if (c && this.canOpen(p, c)) { this.closeOpen(p); p.open = k; p.send({ t: 'open', k: 'chest', title: this.chestTitle(p, c), s: c.s }); this.fx('chest', x + 0.5, y + 0.5, z + 0.5); } }
+    if (BASE[id] === B.CHEST && this.state === 'playing') { const c = this.chests.get(k); if (c && this.canOpen(p, c)) { this.closeOpen(p); p.open = k; p.send({ t: 'open', k: 'chest', title: this.chestTitle(p, c), s: c.s }); this.fx('chest', x + 0.5, y + 0.5, z + 0.5); } }
     else if (id === B.CRAFTING && this.canCraft) { p.tableOpen = true; p.send({ t: 'open', k: 'craft', title: 'Mesa de trabajo' }); }
     else if (id === B.NOTE) this.fx('note', x + 0.5, y + 1.2, z + 0.5, Math.abs(x * 3 + z * 2 + y) % 8);
     else if (id === B.BELL) this.fx('bell', x + 0.5, y + 0.5, z + 0.5);

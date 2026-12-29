@@ -1,4 +1,4 @@
-import { B } from '../../shared/blocks.ts';
+import { B, BASE } from '../../shared/blocks.ts';
 import { I } from '../../shared/items.ts';
 import { lobbyMap, type LobbyMap } from '../../shared/maps/lobby.ts';
 import type { Label } from '../../shared/protocol.ts';
@@ -34,5 +34,5 @@ export class Lobby extends Room {
     if (id === I.FIREWORK && this.now > (p.cool.get('fw') ?? 0)) { p.cool.set('fw', this.now + 1500); this.fx('firework', p.x - Math.sin(p.yaw) * 4, p.y + 9, p.z - Math.cos(p.yaw) * 4, Math.floor(Math.random() * 8)); }
     return true;
   }
-  override onUseBlock(p: Player, x: number, y: number, z: number, id: number) { const d = this.map.dailyChest; if (id === B.CHEST && x === d[0] && y === d[1] && z === d[2]) { this.hub.daily(p.s); this.fx('chest', x + 0.5, y + 0.5, z + 0.5); return true; } return false; }
+  override onUseBlock(p: Player, x: number, y: number, z: number, id: number) { const d = this.map.dailyChest; if (BASE[id] === B.CHEST && x === d[0] && y === d[1] && z === d[2]) { this.hub.daily(p.s); this.fx('chest', x + 0.5, y + 0.5, z + 0.5); return true; } return false; }
 }

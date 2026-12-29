@@ -22,14 +22,21 @@ interface Chunk { solid?: THREE.Mesh; blend?: THREE.Mesh; dirty: boolean; cx: nu
 const time = { value: 0 };
 
 /** Material Lambert que muestrea un array de texturas y aplica la luz horneada por vértice. */
-function voxelMaterial(tex: THREE.DataArrayTexture, blend: boolean, amb: { value: number }) {
+function voxelMaterial(tex: THREE.DataArrayTexture, blend: boolean, amb: { value: number }, sea: Record<'uSky' | 'uSun' | 'uSunC', { value: unknown }>) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: blend, alphaTest: blend ? 0 : 0.5, side: blend ? THREE.DoubleSide : THREE.FrontSide, depthWrite: !blend });
   m.onBeforeCompile = (s) => {
-    s.uniforms.uTiles = { value: tex }; s.uniforms.uTime = time; s.uniforms.uAmb = amb;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aTile; attribute vec4 aLit; varying vec3 vTile; varying vec4 vLit;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvTile = aTile; vLit = aLit;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform highp sampler2DArray uTiles; uniform float uTime; uniform float uAmb; varying vec3 vTile; varying vec4 vLit;')
-      .replace('#include <map_fragment>', 'vec2 tuv = vTile.xy; float an = vLit.z; if (an > 0.9) tuv += vec2(sin(uTime * 0.7 + tuv.y * 3.0) * 0.12, uTime * 0.22); else if (an > 0.1) tuv += vec2(uTime * 0.03, uTime * 0.05);\nvec4 tx = texture(uTiles, vec3(tuv, floor(vTile.z + 0.5))); diffuseColor *= tx;')
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nfloat sk = vLit.x * vLit.x; reflectedLight.directDiffuse *= smoothstep(0.35, 0.8, vLit.x); reflectedLight.indirectDiffuse *= mix(0.16 * uAmb, 1.0, sk);\nfloat bl = vLit.y * vLit.y; totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.78, 0.5) * bl * mix(1.15, 0.45, sk) + diffuseColor.rgb * vLit.w * 0.55;');
+    s.uniforms.uTiles = { value: tex }; s.uniforms.uTime = time; s.uniforms.uAmb = amb; Object.assign(s.uniforms, sea);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aTile; attribute vec4 aLit; varying vec3 vTile; varying vec4 vLit; varying vec3 vWorld; varying float vBack; uniform float uTime;').replace('#include <begin_vertex>', `#include <begin_vertex>
+vTile = aTile; vLit = aLit; vBack = normal.y; float sw = fract(aTile.z); if (sw > 0.05) { float wt = uTime * 1.5 + position.x * 0.55 + position.z * 0.4; vec2 gust = vec2(sin(wt) + sin(wt * 2.3 + position.y) * 0.4, cos(wt * 0.8 + position.y * 0.6)); transformed.xz += gust * (sw > 0.2 ? 0.055 : 0.018); }
+if (aLit.z > 0.1 && aLit.z < 0.4 && normal.y > 0.5) transformed.y += (sin(uTime * 1.3 + position.x * 0.8) + cos(uTime * 1.1 + position.z * 0.9)) * 0.022 - 0.02;
+vWorld = transformed;`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform highp sampler2DArray uTiles; uniform float uTime; uniform float uAmb; varying vec3 vTile; varying vec4 vLit; varying vec3 vWorld; varying float vBack; uniform vec3 uSky; uniform vec3 uSun; uniform vec3 uSunC;')
+      .replace('#include <map_fragment>', 'vec2 tuv = vTile.xy; float an = vLit.z; if (an > 0.9) tuv += vec2(sin(uTime * 0.7 + tuv.y * 3.0) * 0.12, uTime * 0.22); else if (an > 0.1) tuv += vec2(uTime * 0.03, uTime * 0.05);\nvec4 tx = texture(uTiles, vec3(tuv, floor(vTile.z + 0.5))); diffuseColor *= tx;\nbool wet = an > 0.1 && an < 0.4;')
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+float sk = vLit.x * vLit.x; reflectedLight.directDiffuse *= smoothstep(0.35, 0.8, vLit.x); reflectedLight.indirectDiffuse *= mix(0.16 * uAmb, 1.0, sk);
+float bl = vLit.y * vLit.y; totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.78, 0.5) * bl * mix(1.15, 0.45, sk) + diffuseColor.rgb * vLit.w * 0.55;
+if (wet) { vec3 toEye = normalize(cameraPosition - vWorld); vec2 q = floor(vWorld.xz * 8.0) / 8.0; vec3 wn = normalize(vec3(sin(q.x * 1.7 + uTime * 1.1) * 0.05 + sin(q.y * 2.9 - uTime * 0.7) * 0.04, 1.0, cos(q.y * 1.9 + uTime * 0.9) * 0.05 + cos(q.x * 2.3 + uTime) * 0.04)); if (vBack < 0.5) wn = normal;
+  float fr = vBack > 0.5 ? pow(1.0 - clamp(dot(toEye, wn), 0.0, 1.0), 3.0) : 0.15; float gl = vBack > 0.5 ? pow(max(dot(reflect(-toEye, wn), uSun), 0.0), 90.0) * smoothstep(0.5, 1.0, vLit.x) : 0.0; totalEmissiveRadiance += uSky * fr * 0.55 * sk + uSunC * gl * 1.4; diffuseColor.a = clamp(diffuseColor.a + fr * 0.3 + gl, 0.0, 0.96); }`);
   };
   return m;
 }
@@ -45,9 +52,9 @@ export class View {
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas; this.gl = new THREE.WebGLRenderer({ canvas, antialias: !coarse, powerPreference: 'high-performance' }); this.gl.autoClear = false; this.gl.shadowMap.type = THREE.PCFShadowMap; this.gl.toneMapping = THREE.NoToneMapping;
     const tex = new THREE.DataArrayTexture(layerData() as Uint8Array<ArrayBuffer>, T, T, LAYERS.length); tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestMipmapLinearFilter; tex.generateMipmaps = true; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 4; tex.needsUpdate = true;
-    this.mats = { solid: voxelMaterial(tex, false, this.amb), blend: voxelMaterial(tex, true, this.amb) };
-    this.sun.castShadow = true; const sc = this.sun.shadow.camera; sc.left = sc.bottom = -46; sc.right = sc.top = 46; sc.near = 1; sc.far = 240; this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05; this.scene.add(this.sun, this.sun.target, this.hemi, this.clouds, this.fx.mesh);
+        this.sun.castShadow = true; const sc = this.sun.shadow.camera; sc.left = sc.bottom = -46; sc.right = sc.top = 46; sc.near = 1; sc.far = 240; this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05; this.scene.add(this.sun, this.sun.target, this.hemi, this.clouds, this.fx.mesh);
     this.skyU = { top: { value: new THREE.Color() }, low: { value: new THREE.Color() }, sunC: { value: new THREE.Color() }, dir: { value: this.sunDir }, stars: { value: 0 } };
+    const sea = { uSky: this.skyU.low!, uSun: this.skyU.dir!, uSunC: this.skyU.sunC! }; this.mats = { solid: voxelMaterial(tex, false, this.amb, sea), blend: voxelMaterial(tex, true, this.amb, sea) };
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: this.skyU, vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: `varying vec3 d; uniform vec3 top, low, sunC, dir; uniform float stars; float h(vec3 p){ return fract(sin(dot(p, vec3(12.98, 78.2, 37.7))) * 43758.5); }
       void main(){ vec3 n = normalize(d); vec3 c = mix(low, top, smoothstep(-0.05, 0.6, n.y)); c = mix(c, low * 0.8, smoothstep(0.0, -0.7, n.y)); vec3 r = normalize(cross(dir, vec3(0.0, 1.0, 0.0))), u = cross(r, dir); float f = dot(n, dir); vec2 q = vec2(dot(n, r), dot(n, u)); q = floor(q * 90.0 + 0.5) / 90.0; float s = max(abs(q.x), abs(q.y)); if (f > 0.0) { c += sunC * 0.28 * pow(max(f, 0.0), 24.0); if (s < 0.075) c = mix(sunC, vec3(1.0), s < 0.055 ? 0.75 : 0.25); }
       if (stars > 0.0 && n.y > 0.0 && s > 0.08) { vec3 g = floor(n * 95.0); if (h(g) > 0.9975) c += vec3(stars) * h(g + 3.0) * smoothstep(0.0, 0.3, n.y); } gl_FragColor = vec4(c, 1.0);

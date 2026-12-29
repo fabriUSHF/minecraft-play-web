@@ -3,9 +3,10 @@ import { TEAMS } from '../../../shared/modes.ts';
 import type { Look } from '../../../shared/cosmetics.ts';
 import { itemDef } from '../../../shared/items.ts';
 import { F } from '../../../shared/protocol.ts';
-import { itemMesh } from './icons.ts';
+import { grab, gripped, itemMesh } from './icons.ts';
 import { PARTS, faceRect, paintSkin, type Face, type Part } from './skins.ts';
 
+const SIT = 4;
 const U = 1.8 / 32; // Un píxel de piel en metros: el personaje mide 1,8 m.
 const geos = {} as Record<Part, THREE.BufferGeometry>;
 for (const p of Object.keys(PARTS) as Part[]) {
@@ -61,13 +62,23 @@ export class Avatar {
   }
   setHeld(id: number) {
     if (id === this.heldId) return; this.heldId = id; this.held?.removeFromParent(); this.held = id ? itemMesh(id) : null; if (!this.held) return;
-    if (this.held.userData.flat) { this.held.scale.setScalar(0.78); this.held.rotation.set(0, Math.PI / 2, 0); this.held.position.set(0, 0.12, -0.26); const g = new THREE.Group(); g.add(this.held); g.rotation.x = -0.5; this.held = g; } else { this.held.scale.setScalar(0.3); this.held.position.set(0, -0.04, -0.2); this.held.rotation.y = 0.78; }
+    const H = Math.PI / 2; this.held.castShadow = true;
+    if (itemDef(id)?.kind === 'bow') grab(this.held, 0.8, [0, H, -Math.PI / 4], [0.14, 0.14, 0], [0, 0, 0]); // Cuerda en vertical y curva hacia delante.
+    else if (gripped(id)) grab(this.held, 0.82, [0, H, -0.42], [-0.27, -0.27, 0], [0, 0, 0]); // El puño cierra sobre el mango; la hoja apunta adelante y arriba.
+    else if (this.held.userData.flat) grab(this.held, 0.44, [0, 0.35, 0], [0, -0.3, 0], [0, -0.04, -0.16]);
+    else grab(this.held, 0.34, [0, 0.78, 0], [0, 0, 0], [0, -0.07, -0.22]);
     this.hand.add(this.held);
   }
   swing() { if (this.swingT >= 0.6) this.swingT = 0; }
   hurt() { this.hurtT = 0.35; }
-  emote(k: number) { this.emoteK = k; this.emoteT = 0; }
-  die() { this.deadT = 0; }
+  /** Sentarse dura hasta que el jugador se mueva o repita el gesto; los demás acaban solos. */
+  emote(k: number) { this.endEmote(); if (k === SIT && this.sat) { this.sat = false; return; } this.sat = k === SIT; this.emoteK = k; this.emoteT = 0; }
+  private endEmote() { this.emoteK = -1; this.body.rotation.y = 0; this.body.position.y = 0; }
+  private sat = false; private sitA = 0;
+  get emoting() { return this.emoteK >= 0; }
+  /** Cuánto baja la cabeza al sentarse, en metros. */
+  get lowered() { return this.sitA * 10 * U; }
+  die() { this.deadT = 0; this.sat = false; this.endEmote(); }
   revive() { this.deadT = -1; this.body.rotation.z = 0; this.root.visible = true; }
   get dead() { return this.deadT >= 0; }
 
@@ -84,14 +95,18 @@ export class Avatar {
     d = Math.atan2(Math.sin(yaw - this.bodyYaw), Math.cos(yaw - this.bodyYaw)); this.root.rotation.y = this.bodyYaw; this.head.rotation.set(pitch, d, 0, 'YXZ');
     this.sneakA += ((flags & F.SNEAK ? 1 : 0) - this.sneakA) * Math.min(1, dt * 14); const s = this.sneakA, T = this.torso.parent!;
     T.rotation.x = -s * 0.42; T.position.y = (12 - s * 0.6) * U; T.position.z = s * 2.4 * U; const up = (22 - s * 1.6) * U, fw = -s * 2 * U; this.head.position.set(0, (24 - s * 1.8) * U, fw * 1.2); this.armR.position.set(6 * U, up, fw); this.armL.position.set(-6 * U, up, fw); this.legR.position.z = this.legL.position.z = s * 2.4 * U;
-    this.legR.rotation.x = w * 0.95; this.legL.rotation.x = -w * 0.95; const idle = Math.sin(performance.now() / 900) * 0.03;
+    if (this.sat && (speed > 0.6 || air || flags & F.SNEAK)) { this.sat = false; this.endEmote(); } this.sitA += ((this.sat ? 1 : 0) - this.sitA) * Math.min(1, dt * 11); if (this.sitA < 0.002) this.sitA = 0;
+    this.legR.rotation.set(w * 0.95, 0, 0); this.legL.rotation.set(-w * 0.95, 0, 0); const idle = Math.sin(performance.now() / 900) * 0.03;
     let rx = -w * 0.8 - (this.heldId > 0 ? 0 : 0), lx = w * 0.8, rz = idle + 0.04, lz = -idle - 0.04, ry = 0;
     if (air && !(flags & F.FLY)) { this.legR.rotation.x = 0.5; this.legL.rotation.x = -0.35; }
-    if (this.heldId > 0) rx = rx * 0.5 + 0.28; if (this.mob === 'zombie') { rx = lx = Math.PI / 2 - 0.1 + idle; }
+    if (this.heldId > 0) rx = rx * 0.5 + 0.3; if (this.mob === 'zombie') { rx = lx = Math.PI / 2 - 0.1 + idle; }
     if (flags & F.USING) { const bow = itemDef(this.heldId)?.kind === 'bow'; if (bow) { rx = Math.PI / 2 + pitch; lx = Math.PI / 2 + pitch; ry = 0.05 + d; lz = -0.55 + d; } else { rx = 1.75 + Math.sin(performance.now() / 45) * 0.12; ry = 0.5; } }
     if (this.swingT < 1) { this.swingT += dt * 3.6; const q = Math.sin(Math.min(1, this.swingT) * Math.PI); rx += q * 1.5; ry += q * 0.35; T.rotation.y = Math.sin(Math.min(1, this.swingT) * Math.PI * 2) * 0.18; }
-    if (this.emoteK >= 0) { this.emoteT += dt; const t = this.emoteT, q = Math.sin(t * 9); if (t > 2.4 || speed > 1.5) { this.emoteK = -1; this.body.position.y = 0; this.body.rotation.y = 0; } else switch (this.emoteK) { case 0: rx = Math.PI - 0.2; rz = 0.35 + q * 0.4; break; case 1: rx = lx = Math.PI * 0.95; rz = q * 0.3; lz = -rz; this.body.position.y = Math.abs(q) * 0.22; break; case 2: this.body.rotation.y = t * 7; rx = lx = 1.2 + q * 0.7; break; case 3: rx = lx = 1.35; rz = -0.35 - Math.abs(q) * 0.3; lz = -rz; break; case 4: this.head.rotation.x = -0.5; rx = lx = -0.2; T.rotation.x = -0.6; break; case 5: rx = Math.PI / 2; rz = 0; ry = 0; break; } }
-    this.armR.rotation.set(rx, ry, rz, 'YXZ'); this.armL.rotation.set(lx, 0, lz, 'YXZ'); if (this.capeM) this.capeM.rotation.x = -0.1 - Math.min(1.1, speed * 0.14) - s * 0.3 + Math.sin(this.phase * 0.8) * 0.05 * this.amp;
+    if (this.emoteK >= 0) { this.emoteT += dt; const t = this.emoteT, q = Math.sin(t * 9); if (this.emoteK !== SIT && (t > 2.4 || speed > 1.5)) this.endEmote(); else switch (this.emoteK) { case 0: rx = Math.PI - 0.2; rz = 0.35 + q * 0.4; break; case 1: rx = lx = Math.PI * 0.95; rz = q * 0.3; lz = -rz; this.body.position.y = Math.abs(q) * 0.22; break; case 2: this.body.rotation.y = t * 7; rx = lx = 1.2 + q * 0.7; break; case 3: rx = lx = 1.35; rz = -0.35 - Math.abs(q) * 0.3; lz = -rz; break;  case 5: rx = Math.PI / 2; rz = 0; ry = 0; break; } }
+    // Sentado: la cadera baja hasta el suelo, las piernas se estiran al frente y las manos caen junto a las rodillas.
+    if (this.sitA) { const k = this.sitA, m = (a: number, b: number) => a + (b - a) * k; this.body.position.y = -10 * U * k; this.legR.rotation.set(m(this.legR.rotation.x, 1.5), -0.2 * k, 0, 'YXZ'); this.legL.rotation.set(m(this.legL.rotation.x, 1.5), 0.2 * k, 0, 'YXZ'); T.rotation.x = m(T.rotation.x, 0.06); if (this.swingT >= 1) { rx = m(rx, 0.62 + idle); ry = m(ry, 0.12); } lx = m(lx, 0.62 - idle); }
+    if (this.held && itemDef(this.heldId)?.kind === 'bow') this.hand.rotation.x = flags & F.USING ? -Math.PI / 2 : -0.5; else this.hand.rotation.x = 0;
+    this.armR.rotation.set(rx, ry, rz, 'YXZ'); this.armL.rotation.set(lx, 0, lz, 'YXZ'); if (this.capeM) this.capeM.rotation.x = -0.1 - Math.min(1.1, speed * 0.14) - s * 0.3 - this.sitA * 0.5 + Math.sin(this.phase * 0.8) * 0.05 * this.amp;
   }
   dispose() { this.root.removeFromParent(); this.mat.map?.dispose(); this.mat.dispose(); }
 }

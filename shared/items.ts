@@ -33,7 +33,7 @@ function item<T extends number>(id: T, key: string, name: string, kind: ItemKind
   ITEMS.set(id, { stack: kind === 'material' || kind === 'throw' || kind === 'food' ? 64 : 1, damage: 1, ...o, id, key, name, kind, icon, pal: TIER[pal] as [string, string, string] });
   return id;
 }
-for (const b of BLOCKS) if (b.id && b.key !== 'air')
+for (const b of BLOCKS) if (b.id && b.key !== 'air' && b.base === b.id && !b.hidden)
   ITEMS.set(b.id, { id: b.id, key: b.key, name: b.name, kind: 'block', stack: 64, damage: 1, icon: 'block', pal: TIER.stone as [string, string, string] });
 
 export const I = {
@@ -83,7 +83,7 @@ export const I = {
 
 export const itemDef = (id: number) => ITEMS.get(id);
 export const maxStack = (id: number) => ITEMS.get(id)?.stack ?? 64;
-export const isPlaceable = (id: number) => id > 0 && id < 256 && (SOLID[id] === 1 || BLOCKS[id]!.shape !== 'none') && BLOCKS[id]!.key !== 'air';
+export const isPlaceable = (id: number) => id > 0 && id < 256 && (SOLID[id] === 1 || BLOCKS[id]!.shape !== 'none') && ITEMS.has(id);
 
 /** Segundos que cuesta romper un bloque con el objeto en mano. */
 export function digTime(block: number, held: number): number {

@@ -1,10 +1,21 @@
 // Registro de bloques. Los ids caben en un byte: el mundo es un Uint8Array.
 export type Tool = 'pickaxe' | 'axe' | 'shovel' | 'shears' | 'sword';
 export type Box = [number, number, number, number, number, number];
+export type Faces = [string, string, string, string, string, string];
 export interface BlockDef {
   id: number; key: string; name: string;
   /** Textura [arriba, lados, abajo]. */
   tex: [string, string, string];
+  /** Textura de cada cara: arriba, abajo, +Z, −Z, +X, −X. El frente de un cofre u horno mira a +Z y solo ocupa esa cara. */
+  faces: Faces;
+  /** Cajitas añadidas al cuerpo (cierre del cofre, asa del farol). Solo se ven, no chocan. */
+  parts?: { box: Box; tex: string }[];
+  /** Id del bloque original: las versiones giradas se rompen, se recogen y se usan como él. */
+  base: number;
+  /** Hacia dónde mira el frente: 0 +Z, 1 +X, 2 −Z, 3 −X. */
+  face: number;
+  /** No existe como objeto de inventario (cultivos, horno encendido…). */
+  hidden?: boolean;
   /** Segundos para romperlo con la mano. Infinity = irrompible. */
   hard: number;
   tool?: Tool;
@@ -24,19 +35,21 @@ export interface BlockDef {
 
 export const BLOCKS: BlockDef[] = [];
 const FULL: Box = [0, 0, 0, 1, 1, 1];
-type Opt = Partial<Omit<BlockDef, 'tex'>> & { tex?: string | [string, string, string] };
+type Opt = Partial<Omit<BlockDef, 'tex' | 'faces'>> & { tex?: string | [string, string, string]; front?: string; faces?: Faces };
 
 function def<T extends number>(id: T, key: string, name: string, hard: number, sound: BlockDef['sound'], o: Opt = {}): T {
   const t = o.tex ?? key;
-  const shape = o.shape ?? 'cube';
+  const shape = o.shape ?? 'cube', [a, b, c] = typeof t === 'string' ? [t, t, t] : t, { front, ...rest } = o;
   BLOCKS[id] = {
-    solid: true, opaque: shape === 'cube', box: FULL, light: 0, blend: false,
-    ...o, id, key, name, hard, sound, shape,
-    tex: typeof t === 'string' ? [t, t, t] : t,
+    solid: true, opaque: shape === 'cube', box: FULL, light: 0, blend: false, base: id, face: 0,
+    faces: [a, c, front ?? b, b, b, b],
+    ...rest, id, key, name, hard, sound, shape, tex: [a, b, c],
   };
   return id;
 }
 const px = (a: number, b: number, c: number, d: number, e: number, f: number): Box => [a / 16, b / 16, c / 16, d / 16, e / 16, f / 16];
+/** La almohada queda en −Z: cabecero, pies y los dos costados llevan cada uno su dibujo. */
+const bed = (k: string): Faces => [`bed_${k}`, 'planks', `bed_${k}_foot`, 'bed_head', `bed_${k}_side`, `bed_${k}_side2`];
 const plant: Opt = { shape: 'cross', solid: false, opaque: false };
 
 export const B = {
@@ -70,9 +83,9 @@ export const B = {
   DIAMOND_BLOCK: def(27, 'diamond_block', 'Bloque de diamante', 4.5, 'stone', { tool: 'pickaxe' }),
   EMERALD_BLOCK: def(28, 'emerald_block', 'Bloque de esmeralda', 4.5, 'stone', { tool: 'pickaxe' }),
   TNT: def(29, 'tnt', 'Dinamita', 0.2, 'grass', { tex: ['tnt_top', 'tnt', 'tnt_top'] }),
-  CHEST: def(30, 'chest', 'Cofre', 2, 'wood', { tex: ['chest_top', 'chest', 'chest_top'], shape: 'box', box: px(1, 0, 1, 15, 14, 15), opaque: false, tool: 'axe' }),
-  CRAFTING: def(31, 'crafting', 'Mesa de trabajo', 1.8, 'wood', { tex: ['crafting_top', 'crafting', 'planks'], tool: 'axe' }),
-  FURNACE: def(32, 'furnace', 'Horno', 2.6, 'stone', { tex: ['furnace_top', 'furnace', 'furnace_top'], tool: 'pickaxe' }),
+  CHEST: def(30, 'chest', 'Cofre', 2, 'wood', { tex: ['chest_top', 'chest_side', 'chest_top'], front: 'chest', parts: [{ box: px(7, 7, 15, 9, 11, 16), tex: 'chest_lock' }], shape: 'box', box: px(1, 0, 1, 15, 14, 15), opaque: false, tool: 'axe' }),
+  CRAFTING: def(31, 'crafting', 'Mesa de trabajo', 1.8, 'wood', { tex: ['crafting_top', 'crafting', 'planks'], faces: ['crafting_top', 'planks', 'crafting', 'crafting', 'crafting_side', 'crafting_side'], tool: 'axe' }),
+  FURNACE: def(32, 'furnace', 'Horno', 2.6, 'stone', { tex: ['furnace_top', 'furnace_side', 'furnace_top'], front: 'furnace', tool: 'pickaxe' }),
   GLOWSTONE: def(33, 'glowstone', 'Piedra luminosa', 0.5, 'glass', { light: 15 }),
   SANDSTONE: def(34, 'sandstone', 'Arenisca', 1.8, 'stone', { tex: ['sandstone_top', 'sandstone', 'sandstone_top'], tool: 'pickaxe' }),
   RED_SAND: def(35, 'red_sand', 'Arena roja', 0.6, 'sand', { tool: 'shovel' }),
@@ -89,14 +102,14 @@ export const B = {
   PRISMARINE: def(46, 'prismarine', 'Prismarina', 2.2, 'stone', { tool: 'pickaxe' }),
   SEA_LANTERN: def(47, 'sea_lantern', 'Linterna marina', 0.5, 'glass', { light: 15 }),
   HAY: def(48, 'hay', 'Fardo de heno', 0.6, 'grass', { tex: ['hay_top', 'hay', 'hay_top'] }),
-  JACK: def(49, 'jack', 'Calabaza iluminada', 1, 'wood', { tex: ['pumpkin_top', 'jack', 'pumpkin_top'], light: 14, tool: 'axe' }),
+  JACK: def(49, 'jack', 'Calabaza iluminada', 1, 'wood', { tex: ['pumpkin_top', 'pumpkin', 'pumpkin_top'], front: 'jack', light: 14, tool: 'axe' }),
   MELON: def(50, 'melon', 'Sandía', 0.9, 'wood', { tex: ['melon_top', 'melon', 'melon_top'], tool: 'axe' }),
   CACTUS: def(51, 'cactus', 'Cactus', 0.5, 'wool', { tex: ['cactus_top', 'cactus', 'cactus_top'], shape: 'box', box: px(1, 0, 1, 15, 16, 15), opaque: false }),
   PATH: def(52, 'path', 'Camino', 0.7, 'grass', { tex: ['path_top', 'path_side', 'dirt'], tool: 'shovel', drop: 2 }),
   SLIME: def(54, 'slime', 'Bloque de slime', 0.2, 'wool', { opaque: false, blend: true }),
   NOTE: def(55, 'note', 'Bloque musical', 1, 'wood', { tool: 'axe' }),
   BELL: def(56, 'bell', 'Campana', 3, 'stone', { tex: 'gold_block', shape: 'box', box: px(4, 2, 4, 12, 12, 12), opaque: false }),
-  LANTERN: def(57, 'lantern', 'Farol', 0.6, 'glass', { shape: 'box', box: px(5, 0, 5, 11, 9, 11), opaque: false, light: 15 }),
+  LANTERN: def(57, 'lantern', 'Farol', 0.6, 'glass', { shape: 'box', box: px(5, 0, 5, 11, 7, 11), parts: [{ box: px(6, 7, 6, 10, 9, 10), tex: 'lantern_cap' }, { box: px(7, 9, 7.5, 9, 11, 8.5), tex: 'lantern_cap' }], opaque: false, light: 15 }),
   TORCH: def(58, 'torch', 'Antorcha', 0.05, 'wood', { tex: ['torch_top', 'torch', 'torch'], shape: 'box', box: px(7, 0, 7, 9, 10, 9), solid: false, opaque: false, light: 14 }),
   TALL_GRASS: def(59, 'tall_grass', 'Hierba alta', 0.05, 'grass', { ...plant, drop: 0 }),
   POPPY: def(60, 'poppy', 'Amapola', 0.05, 'grass', plant),
@@ -113,10 +126,20 @@ export const B = {
   BARRIER: def(71, 'barrier', 'Barrera', Infinity, 'glass', { shape: 'none', opaque: false }),
   MAGMA: def(72, 'magma', 'Magma', 1.2, 'stone', { light: 8, tool: 'pickaxe' }),
   END_PORTAL: def(73, 'end_portal', 'Portería', Infinity, 'glass', { tex: 'end_portal', shape: 'box', box: px(0, 0, 0, 16, 12, 16), solid: false, opaque: false, light: 12 }),
-  BED_RED: def(112, 'bed_red', 'Cama roja', 0.4, 'wool', { tex: ['bed_red', 'bed_red_side', 'planks'], shape: 'box', box: px(0, 0, 0, 16, 9, 16), opaque: false, drop: 0 }),
-  BED_BLUE: def(113, 'bed_blue', 'Cama azul', 0.4, 'wool', { tex: ['bed_blue', 'bed_blue_side', 'planks'], shape: 'box', box: px(0, 0, 0, 16, 9, 16), opaque: false, drop: 0 }),
-  BED_GREEN: def(114, 'bed_green', 'Cama verde', 0.4, 'wool', { tex: ['bed_green', 'bed_green_side', 'planks'], shape: 'box', box: px(0, 0, 0, 16, 9, 16), opaque: false, drop: 0 }),
-  BED_YELLOW: def(115, 'bed_yellow', 'Cama amarilla', 0.4, 'wool', { tex: ['bed_yellow', 'bed_yellow_side', 'planks'], shape: 'box', box: px(0, 0, 0, 16, 9, 16), opaque: false, drop: 0 }),
+  SAPLING: def(74, 'sapling', 'Brote de roble', 0.05, 'grass', plant),
+  MOSSY_COBBLE: def(75, 'mossy_cobble', 'Roca musgosa', 2.6, 'stone', { tool: 'pickaxe' }),
+  PUMPKIN: def(76, 'pumpkin', 'Calabaza', 1, 'wood', { tex: ['pumpkin_top', 'pumpkin', 'pumpkin_top'], tool: 'axe' }),
+  SNOWY_GRASS: def(77, 'snowy_grass', 'Césped nevado', 0.7, 'snow', { tex: ['snow', 'snowy_side', 'dirt'], tool: 'shovel', drop: 2, hidden: true }),
+  FARMLAND: def(78, 'farmland', 'Tierra de cultivo', 0.65, 'grass', { tex: ['farmland', 'dirt', 'dirt'], tool: 'shovel', drop: 2, hidden: true }),
+  COAL_BLOCK: def(79, 'coal_block', 'Bloque de carbón', 3, 'stone', { tool: 'pickaxe' }),
+  WHEAT_0: def(116, 'wheat_0', 'Trigo recién sembrado', 0.05, 'grass', { ...plant, drop: 0, hidden: true }),
+  WHEAT_1: def(117, 'wheat_1', 'Trigo verde', 0.05, 'grass', { ...plant, drop: 0, hidden: true }),
+  WHEAT_2: def(118, 'wheat_2', 'Trigo maduro', 0.05, 'grass', { ...plant, drop: 0, hidden: true }),
+  FURNACE_LIT: def(142, 'furnace_lit', 'Horno encendido', 2.6, 'stone', { tex: ['furnace_top', 'furnace_side', 'furnace_top'], front: 'furnace_lit', tool: 'pickaxe', light: 13, drop: 32, hidden: true }),
+  BED_RED: def(112, 'bed_red', 'Cama roja', 0.4, 'wool', { tex: ['bed_red', 'bed_red_side', 'planks'], faces: bed('red'), shape: 'box', box: px(0, 0, 0, 16, 9, 16), opaque: false, drop: 0 }),
+  BED_BLUE: def(113, 'bed_blue', 'Cama azul', 0.4, 'wool', { tex: ['bed_blue', 'bed_blue_side', 'planks'], faces: bed('blue'), shape: 'box', box: px(0, 0, 0, 16, 9, 16), opaque: false, drop: 0 }),
+  BED_GREEN: def(114, 'bed_green', 'Cama verde', 0.4, 'wool', { tex: ['bed_green', 'bed_green_side', 'planks'], faces: bed('green'), shape: 'box', box: px(0, 0, 0, 16, 9, 16), opaque: false, drop: 0 }),
+  BED_YELLOW: def(115, 'bed_yellow', 'Cama amarilla', 0.4, 'wool', { tex: ['bed_yellow', 'bed_yellow_side', 'planks'], faces: bed('yellow'), shape: 'box', box: px(0, 0, 0, 16, 9, 16), opaque: false, drop: 0 }),
 };
 
 export const DYES: [key: string, name: string, hex: string][] = [
@@ -136,7 +159,27 @@ export const wool = (k: string) => WOOL + dye(k);
 export const concrete = (k: string) => CONCRETE + dye(k);
 export const stained = (k: string) => STAINED + dye(k);
 
+// Bloques con frente: el original mira a +Z y cada giro ocupa su propio id, así el mundo sigue siendo un byte por celda.
+const SLOTS = [2, 4, 3, 5] as const, TURNED = new Map<number, number[]>();
+function turns(base: number, first: number) {
+  const d = BLOCKS[base]!, ids = [base];
+  for (let f = 1; f < 4; f++) {
+    const id = first + f - 1, faces: Faces = [...d.faces]; for (const s of SLOTS) faces[s] = d.tex[1]; faces[SLOTS[f]!] = d.faces[2];
+    const spin = (b: Box): Box => { let [x0, y0, z0, x1, y1, z1] = b; for (let i = 0; i < f; i++) [x0, z0, x1, z1] = [z0, 1 - x1, z1, 1 - x0]; return [x0, y0, z0, x1, y1, z1]; };
+    BLOCKS[id] = { ...d, id, faces, face: f, drop: d.drop ?? base, parts: d.parts?.map((p) => ({ ...p, box: spin(p.box) })) }; ids.push(id);
+  }
+  TURNED.set(base, ids);
+}
+turns(B.CHEST, 136); turns(B.FURNACE, 139); turns(B.FURNACE_LIT, 143); turns(B.JACK, 146);
+/** Id girado de un bloque con frente; el resto se queda igual. */
+export const turned = (id: number, face: number) => TURNED.get(BLOCKS[id]!.base)?.[face & 3] ?? id;
+/** Al colocarlo, el frente mira a quien lo pone. */
+export const toward = (id: number, yaw: number) => turned(id, Math.round(yaw / (Math.PI / 2)) & 3);
+export const hasFront = (id: number) => TURNED.has(BLOCKS[id]!.base);
+
 for (let i = 0; i < 256; i++) BLOCKS[i] ??= { ...BLOCKS[0]!, id: i };
+/** Id sin girar: cofre, horno y calabaza se comparan siempre con esto. */
+export const BASE = Uint8Array.from(BLOCKS, (b) => (b.base === 0 ? 0 : b.base));
 /** Tablas planas para los bucles calientes (física, mallado). */
 export const SOLID = Uint8Array.from(BLOCKS, (b) => (b.solid ? 1 : 0));
 export const OPAQUE = Uint8Array.from(BLOCKS, (b) => (b.opaque ? 1 : 0));

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BLOCKS } from '../../../shared/blocks.ts';
-import { itemDef } from '../../../shared/items.ts';
+import { I, itemDef } from '../../../shared/items.ts';
 import { tile } from './textures.ts';
 
 /** Iconos de objetos 16×16 dibujados por código con la paleta de cada material. */
@@ -43,7 +43,7 @@ export function icon(id: number): HTMLCanvasElement {
     const h = (b.box[4] - b.box[1]), w = Math.max(0.35, b.box[3] - b.box[0]), H = 24 * h, y0 = 24 - H / 2 - 11 * w + 1, X = 21 * w;
     const f = (t: string, a: number, bb: number, cc: number, d: number, e: number, ff: number, k: number, sh = 16) => { g.setTransform(a, bb, cc, d, e, ff); g.drawImage(tile(t), 0, 16 - sh, 16, sh, 0, 0, 16, sh); if (k < 1) { g.fillStyle = `rgba(0,0,0,${1 - k})`; g.globalCompositeOperation = 'source-atop'; g.fillRect(0, 0, 16, sh); g.globalCompositeOperation = 'source-over'; } };
     const u = X / 16, v = 11 * w / 16, sh = Math.max(2, Math.round(16 * h)), q = H / sh;
-    f(b.tex[1], u, v, 0, q, 24 - X, y0 + 11 * w, 0.78, sh); f(b.tex[1], u, -v, 0, q, 24, y0 + 22 * w, 0.58, sh); f(b.tex[0], u, -v, u, v, 24 - X, y0 + 11 * w, 1);
+    f(b.faces[2], u, v, 0, q, 24 - X, y0 + 11 * w, 0.82, sh); f(b.faces[4], u, -v, 0, q, 24, y0 + 22 * w, 0.62, sh); f(b.tex[0], u, -v, u, v, 24 - X, y0 + 11 * w, 1);
     g.setTransform(1, 0, 0, 1, 0, 0); return c;
   }
   c.width = c.height = 16; if (it) (DRAW[it.icon] ?? DRAW.lump!)((x, y, col) => { g.fillStyle = col; g.fillRect(x, y, 1, 1); }, ...it.pal);
@@ -60,7 +60,8 @@ export function itemMesh(id: number): THREE.Mesh | null {
   if (!e) {
     if (it.kind === 'block' && BLOCKS[id]!.shape !== 'cross') {
       const b = BLOCKS[id]!, [x0, y0, z0, x1, y1, z1] = b.box, g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), t = (k: string) => new THREE.MeshLambertMaterial({ map: canvasTex(tile(k)), transparent: b.blend, alphaTest: b.blend ? 0 : 0.4, emissive: b.light ? 0x777777 : 0 });
-      const top = t(b.tex[0]), side = t(b.tex[1]), bot = t(b.tex[2]); e = { g, m: [side, side, top, bot, side, side], flat: false };
+      const uv = g.attributes.uv as THREE.BufferAttribute; for (let i = 0; i < 24; i++) { const u = uv.getX(i), v = uv.getY(i), f = i >> 2; if (f === 2 || f === 3) uv.setXY(i, x0 + u * (x1 - x0), z0 + v * (z1 - z0)); else uv.setXY(i, f < 2 ? z0 + u * (z1 - z0) : x0 + u * (x1 - x0), y0 + v * (y1 - y0)); }
+      e = { g, m: [4, 5, 0, 1, 2, 3].map((i) => t(b.faces[i]!)), flat: false };
     } else {
       const c = it.kind === 'block' ? tile(BLOCKS[id]!.tex[1]) : icon(id), d = c.getContext('2d')!.getImageData(0, 0, 16, 16).data, pos: number[] = [], col: number[] = [], nor: number[] = [], on = (x: number, y: number) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3]! > 40, tmp = new THREE.Color();
       const quad = (p: number[][], n: number[]) => { for (const k of [0, 1, 2, 0, 2, 3]) { pos.push(...p[k]!); nor.push(...n); col.push(tmp.r, tmp.g, tmp.b); } };
@@ -75,5 +76,9 @@ export function itemMesh(id: number): THREE.Mesh | null {
   }
   const m = new THREE.Mesh(e.g, e.m); m.userData.flat = e.flat; return m;
 }
+/** Objetos que se empuñan por el mango; el resto se sostiene de frente. */
+export const gripped = (id: number) => { const it = itemDef(id); return !!it && (it.kind === 'tool' || it.kind === 'bow' || it.id === I.KNIFE || it.id === I.STICK); };
+/** Coloca una malla con el punto `grip` (en su propio espacio, −0,5 a 0,5) justo en `at`. */
+export function grab(m: THREE.Object3D, scale: number, rot: [number, number, number], grip: [number, number, number], at: [number, number, number]) { m.scale.setScalar(scale); m.rotation.set(...rot); m.position.set(...grip).multiplyScalar(-scale).applyEuler(m.rotation).add(new THREE.Vector3(...at)); }
 const texs = new Map<HTMLCanvasElement, THREE.CanvasTexture>();
 export function canvasTex(c: HTMLCanvasElement): THREE.CanvasTexture { let t = texs.get(c); if (!t) { t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapLinearFilter; t.colorSpace = THREE.SRGBColorSpace; texs.set(c, t); } return t; }
