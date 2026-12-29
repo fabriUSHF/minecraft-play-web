@@ -52,7 +52,7 @@ export function meshChunk(w: World, L: Light, cx: number, cz: number): { solid: 
         const f = FACES[fi]!, [nx, ny, nz] = f.n, ni = at(x + nx, y + ny, z + nz), nid = ni < 0 ? 0 : data[ni]!;
         const flush = full || (nx > 0 ? q[3] === 1 : nx < 0 ? q[0] === 0 : ny > 0 ? q[4] === 1 : ny < 0 ? q[1] === 0 : nz > 0 ? q[5] === 1 : q[2] === 0);
         if (flush && (OPAQUE[nid] || (!loose && nid === id && (b.blend || id === B.GLASS || !full)) || (ni < 0 && y + ny < 0))) continue;
-        if (id === B.WATER && nid === B.WATER) continue;
+        if (id === B.WATER && (nid === B.WATER || (ny === 0 && (x + nx < 0 || z + nz < 0 || x + nx >= sx || z + nz >= sz)))) continue; // En el borde sigue el mar abierto.
         const n = o.n, ao: number[] = [], li = flush && ni >= 0 ? ni : i, ls = Math.max(sky(li), flush ? 0 : sky(ni)), lb = Math.max(blk(li), blk(i)), layer = tex[fi]!, spin = SPIN.has(layer) ? Math.floor(h2(x, y * 3 + fi, z) * (ny ? 4 : 2)) : 0;
         const tint = TINTED.has(layer) ? m : 0, r = 1 + tint * 0.07, bl = 1 - tint * 0.12, frac = LEAFY[id] ? RUSTLE : 0;
         for (const c of f.c) {

@@ -1,3 +1,6 @@
+import { randomInt } from 'node:crypto';
+import { promisify } from 'node:util';
+import { deflateRaw } from 'node:zlib';
 import type { WebSocket } from 'ws';
 import type { Look } from '../shared/cosmetics.ts';
 import { isGame, modeInfo, type GameId } from '../shared/modes.ts';
@@ -5,11 +8,12 @@ import { decodeMove, type C2S, type Me, type RoomRow, type S2C } from '../shared
 import { UserError, type Accounts, type MatchRow } from './accounts.ts';
 import { config } from './config.ts';
 import { GAMES, Lobby } from './games/index.ts';
-import type { Room, RoomHost } from './room.ts';
+import type { Room, RoomHost, SoloState } from './room.ts';
+import { Solo } from './games/solo.ts';
 import { Session } from './session.ts';
 
 export interface Party { leader: Session; members: Session[] }
-const MAX_PARTY = 8;
+const MAX_PARTY = 8, MAX_SOLO = 40, pack = promisify(deflateRaw);
 
 /** Presencia, salas, emparejamiento, chat, grupos y amigos. */
 export class Hub implements RoomHost {
@@ -20,7 +24,30 @@ export class Hub implements RoomHost {
   private dirty = false; private lastOnline = -1; private seq = 0;
   private loop: ReturnType<typeof setInterval>;
   constructor(acc: Accounts) { this.acc = acc; this.loop = setInterval(() => this.tick(), 50); }
-  stop() { clearInterval(this.loop); for (const s of this.sessions.values()) s.ws?.close(1012, 'reinicio'); }
+  /** Cierra el juego: antes de soltar a nadie, cada mundo de Supervivencia queda guardado. */
+  async stop() { clearInterval(this.loop); for (const r of this.rooms.values()) if (r instanceof Solo) void r.save(); await Promise.allSettled(this.saving.values()); this.bye(); }
+  private bye() { for (const s of this.sessions.values()) s.ws?.close(1012, 'reinicio'); }
+
+  // ------------------------------------------------------------ Supervivencia en solitario
+  private readonly saving = new Map<number, Promise<void>>(); private readonly opening = new Set<number>();
+  /** Los guardados de una misma cuenta van en fila: nunca se pisa uno nuevo con otro viejo. */
+  saveWorld(uid: number, data: Uint8Array | null, state: SoloState): Promise<void> {
+    const json = JSON.stringify(state), day = state.day, s = this.sessions.get(uid); if (s) { s.me.solo = day; s.send({ t: 'me', me: { solo: day } }); }
+    const job = (this.saving.get(uid) ?? Promise.resolve()).catch(() => {}).then(async () => this.acc.saveWorld(uid, data && await pack(data, { level: 3 }), json, day));
+    this.saving.set(uid, job); void job.catch(() => {}).then(() => { if (this.saving.get(uid) === job) this.saving.delete(uid); }); return job;
+  }
+  goal(s: Session, id: string, coins: number) { this.acc.goal(s.uid, id, coins).then((n) => { if (n === null) return; s.me.coins = n; s.me.xp += coins; s.send({ t: 'me', me: { coins: n, xp: s.me.xp } }); s.send({ t: 'toast', m: `Logro: +${coins} monedas`, k: 'coin' }); }).catch((e) => console.error('[logro]', e)); }
+  /** Abre el mundo de la cuenta o, si se pide o no hay ninguno, crea otro. */
+  private async solo(s: Session, fresh: boolean) {
+    if (this.roomOf(s)?.mode === 'solo' && !fresh) return; if (this.opening.has(s.uid)) return; this.opening.add(s.uid);
+    try {
+      if (this.roomOf(s)?.mode === 'solo') this.toLobby(s);
+      if ([...this.rooms.values()].filter((r) => r.mode === 'solo' && !r.closed).length >= MAX_SOLO) throw new UserError('Ahora mismo hay demasiados mundos abiertos. Prueba en un rato.');
+      await this.saving.get(s.uid)?.catch(() => {}); const saved = fresh ? null : await this.acc.world(s.uid); if (!s.online || this.sessions.get(s.uid) !== s) return;
+      const id = (++this.seq).toString(36) + this.code(), r = new Solo(this, { id, code: id.slice(-5), priv: true, host: s.name, solo: { uid: s.uid, seed: saved?.state.seed ?? randomInt(1, 2 ** 31), saved: saved ?? undefined } });
+      this.rooms.set(r.id, r); this.enter(r, [s]);
+    } finally { this.opening.delete(s.uid); }
+  }
 
   // ------------------------------------------------------------ Conexiones
   get online() { let n = 0; for (const s of this.sessions.values()) if (s.online) n++; return n; }
@@ -137,8 +164,9 @@ export class Hub implements RoomHost {
     if (social && !s.heavy.take()) { s.send({ t: 'toast', m: 'Más despacio, por favor.', k: 'err' }); return; }
     try {
       switch (m.t) {
-        case 'quick': if (isGame(m.mode)) this.quick(s, m.mode, m.variant); return;
-        case 'create': if (isGame(m.mode)) { const who = this.crew(s), i = modeInfo(m.mode)!; if (who.length > i.max) throw new UserError('Tu grupo no cabe en este minijuego.'); this.enter(this.make(m.mode, s.name, m.priv === true, m.variant), who); } return;
+        case 'quick': case 'create': if (m.mode === 'solo') { void this.solo(s, m.t === 'quick' && m.variant === 'new').catch((e) => this.fail(s, e)); return; }
+          if (m.t === 'quick') { if (isGame(m.mode)) this.quick(s, m.mode, m.variant); return; }
+          if (isGame(m.mode)) { const who = this.crew(s), i = modeInfo(m.mode)!; if (who.length > i.max) throw new UserError('Tu grupo no cabe en este minijuego.'); this.enter(this.make(m.mode, s.name, m.priv === true, m.variant), who); } return;
         case 'enter': {
           const code = typeof m.code === 'string' ? m.code.trim().toUpperCase() : '';
           const r = code ? [...this.rooms.values()].find((q) => q.code === code && !q.closed) : typeof m.id === 'string' ? this.rooms.get(m.id) : undefined;
@@ -192,7 +220,7 @@ export class Hub implements RoomHost {
     } else if (m.op === 'kick') { if (!s.party || s.party.leader !== s || o.party !== s.party) throw new UserError('No puedes expulsar a ese jugador.'); this.leaveParty(o); o.send({ t: 'toast', m: 'Te han expulsado del grupo.', k: 'info' }); }
   }
   private invite(s: Session, name: string) {
-    const o = this.find(name), r = this.roomOf(s); if (!o || o === s) throw new UserError('Ese jugador no está conectado.'); if (!r || r.mode === 'lobby') throw new UserError('Entra primero en una sala.');
+    const o = this.find(name), r = this.roomOf(s); if (!o || o === s) throw new UserError('Ese jugador no está conectado.'); if (!r || r.mode === 'lobby') throw new UserError('Entra primero en una sala.'); if (r.mode === 'solo') throw new UserError('Supervivencia es para un solo jugador.');
     o.send({ t: 'toast', m: `${s.name} te invita a ${modeInfo(r.mode)!.name}`, k: 'info', act: { label: 'Entrar', send: { t: 'enter', code: r.code } } }); s.send({ t: 'toast', m: `Invitación enviada a ${o.name}`, k: 'ok' });
   }
 

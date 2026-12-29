@@ -1,6 +1,6 @@
 import { coarse } from '../device.ts';
 import * as THREE from 'three';
-import { BLOCKS } from '../../../shared/blocks.ts';
+import { B, BLOCKS } from '../../../shared/blocks.ts';
 import type { DropInfo, Env, Label } from '../../../shared/protocol.ts';
 import { rng } from '../../../shared/rng.ts';
 import type { World } from '../../../shared/world.ts';
@@ -10,7 +10,7 @@ import { itemMesh } from './icons.ts';
 import { Light } from './light.ts';
 import { CHUNK, meshChunk, type MeshData } from './mesher.ts';
 import { Particles } from './particles.ts';
-import { LAYERS, T, layerData } from './textures.ts';
+import { LAYERS, T, layerData, layerOf } from './textures.ts';
 
 const SKY: Record<Env['sky'], { top: string; low: string; sun: string; sunI: number; hemi: string; ground: string; hemiI: number; az: number; el: number; cloud: string }> = {
   day: { top: '#3f86e0', low: '#b9defb', sun: '#fff1d6', sunI: 2.5, hemi: '#cfe5ff', ground: '#8a7a5c', hemiI: 1.75, az: 0.7, el: 0.95, cloud: '#ffffff' },
@@ -19,7 +19,9 @@ const SKY: Record<Env['sky'], { top: string; low: string; sun: string; sunI: num
   end: { top: '#0a0614', low: '#2a1a3e', sun: '#e6c2ff', sunI: 1.4, hemi: '#b49ad8', ground: '#3a2c4a', hemiI: 1.3, az: 0.6, el: 1, cloud: '#3a2a55' },
 };
 interface Chunk { solid?: THREE.Mesh; blend?: THREE.Mesh; dirty: boolean; cx: number; cz: number }
-const time = { value: 0 };
+// La niebla mide distancia real, no profundidad: así tapa igual el centro que las esquinas de la pantalla.
+THREE.ShaderChunk.fog_vertex = '#ifdef USE_FOG\n vFogDepth = length(mvPosition.xyz);\n#endif';
+const time = { value: 0 }, tmp = new THREE.Color();
 
 /** Material Lambert que muestrea un array de texturas y aplica la luz horneada por vértice. */
 function voxelMaterial(tex: THREE.DataArrayTexture, blend: boolean, amb: { value: number }, sea: Record<'uSky' | 'uSun' | 'uSunC', { value: unknown }>) {
@@ -47,7 +49,7 @@ export class View {
   world: World | null = null; private light: Light | null = null; private chunks = new Map<string, Chunk>(); private dirty = new Map<string, [number, number, number, number]>(); private queue: Chunk[] = [];
   private amb = { value: 1 }; private mats: { solid: THREE.Material; blend: THREE.Material }; private sun = new THREE.DirectionalLight('#fff', 2); private hemi = new THREE.HemisphereLight('#fff', '#888', 1); private sky: THREE.Mesh; private skyU: Record<string, { value: unknown }>; private clouds = new THREE.Group(); private sunDir = new THREE.Vector3(); private fogFar = 120;
   private drops = new Map<number, { o: THREE.Object3D; t: number; gone?: { to: () => THREE.Vector3 | null; t: number } }>(); private shots = new Map<number, { o: THREE.Object3D; v: THREE.Vector3; g: number; k: string; t: number }>(); private labels: THREE.Sprite[] = []; private zoneM: THREE.Mesh | null = null; private zoneR = 0; private zoneTo = 0; private outline: THREE.LineSegments; private crack: THREE.Mesh; private crackTex: THREE.CanvasTexture[] = [];
-  private handHemi = new THREE.HemisphereLight('#fff', '#998', 2.2); lost = false;
+  private handKey = new THREE.DirectionalLight('#fff', 1.2); private handHemi = new THREE.HemisphereLight('#fff', '#998', 2.2); lost = false;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas; this.gl = new THREE.WebGLRenderer({ canvas, antialias: !coarse, powerPreference: 'high-performance' }); this.gl.autoClear = false; this.gl.shadowMap.type = THREE.PCFShadowMap; this.gl.toneMapping = THREE.NoToneMapping;
@@ -63,7 +65,7 @@ export class View {
     this.outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: '#0a0a0f', transparent: true, opacity: 0.65 })); this.outline.visible = false; this.scene.add(this.outline);
     const r = rng(3); const cc = document.createElement('canvas'); cc.width = cc.height = 16; const g = cc.getContext('2d')!; const pts: [number, number][] = []; for (let a = 0; a < 7; a++) { let x = 8, y = 8; const dx = Math.cos(a * 0.9 + r()), dy = Math.sin(a * 0.9 + r()); for (let i = 0; i < 9; i++) { pts.push([Math.floor(x), Math.floor(y)]); x += dx + (r() - 0.5) * 1.3; y += dy + (r() - 0.5) * 1.3; } } pts.sort((a, b) => Math.hypot(a[0] - 8, a[1] - 8) - Math.hypot(b[0] - 8, b[1] - 8));
     for (let s = 1; s <= 8; s++) { const q = document.createElement('canvas'); q.width = q.height = 16; const h = q.getContext('2d')!; h.fillStyle = 'rgba(10,8,8,.72)'; for (const [x, y] of pts.slice(0, Math.floor(pts.length * s / 8))) h.fillRect(x, y, 1, 1); const t = new THREE.CanvasTexture(q); t.magFilter = t.minFilter = THREE.NearestFilter; this.crackTex.push(t); } void g;
-    this.crack = new THREE.Mesh(new THREE.BoxGeometry(1.004, 1.004, 1.004), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 })); this.crack.visible = false; this.scene.add(this.crack); this.handScene.add(this.handHemi, new THREE.DirectionalLight('#fff', 1.2));
+    this.crack = new THREE.Mesh(new THREE.BoxGeometry(1.004, 1.004, 1.004), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 })); this.crack.visible = false; this.scene.add(this.crack); this.handScene.add(this.handHemi, this.handKey);
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; }); canvas.addEventListener('webglcontextrestored', () => { this.lost = false; });
     addEventListener('resize', () => this.resize()); onSettings(() => this.apply()); this.apply();
   }
@@ -73,16 +75,49 @@ export class View {
   resize() { const w = innerWidth, h = innerHeight; this.gl.setPixelRatio(Math.min(devicePixelRatio, 2) * settings.scale); this.gl.setSize(w, h, false); this.cam.aspect = this.handCam.aspect = w / Math.max(1, h); this.cam.fov = this.fov(); this.cam.updateProjectionMatrix(); this.handCam.updateProjectionMatrix(); }
   private setFog() { const far = Math.min(this.fogFar, settings.dist * CHUNK), f = this.scene.fog as THREE.Fog | null; if (f) { f.near = far * 0.55; f.far = far; } }
 
+  /** Mar abierto más allá del borde del mapa, con el mismo material que el agua de dentro y un fondo oscuro. */
+  private ocean: THREE.Group | null = null;
+  private setOcean(w: World, y?: number) {
+    this.ocean?.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); this.ocean?.removeFromParent(); this.ocean = null; if (y === undefined) return;
+    const C = 16, R = 18, pos: number[] = [], uv: number[] = [], lit: number[] = [], col: number[] = [], nor: number[] = [], L = layerOf('water'); for (let z = -R; z < w.sz / C + R; z++) for (let x = -R; x < w.sx / C + R; x++) { if (x >= 0 && z >= 0 && x < w.sx / C && z < w.sz / C) continue; for (const [a, b] of [[0, 1], [1, 1], [1, 0], [0, 1], [1, 0], [0, 0]] as const) { pos.push((x + a) * C, 0, (z + b) * C); uv.push(a * C, b * C, L); lit.push(1, 0, 0.235, 0); col.push(1, 1, 1); nor.push(0, 1, 0); } }
+    const g = new THREE.BufferGeometry(), f = (n: string, a: number[], k: number) => g.setAttribute(n, new THREE.Float32BufferAttribute(a, k)); f('position', pos, 3); f('aTile', uv, 3); f('aLit', lit, 4); f('color', col, 3); f('normal', nor, 3); const top = new THREE.Mesh(g, this.mats.blend), bed = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: '#1f3f6e' })); top.position.y = y + 0.875; bed.position.y = y - 9; top.renderOrder = 2; this.ocean = new THREE.Group(); this.ocean.add(bed, top); this.scene.add(this.ocean);
+  }
+  /** Mezcla cielo, sol y niebla según la hora: 0 amanece, 0,25 mediodía, 0,5 anochece, 0,75 medianoche. */
+  daytime(t: number) {
+    const a = t * Math.PI * 2, up = Math.sin(a), day = Math.max(0, Math.min(1, (up + 0.12) / 0.4)), glow = Math.max(0, 1 - Math.abs(up) / 0.32) * (day > 0.02 ? 1 : 0.5), D = SKY.day, N = SKY.night, S = SKY.sunset;
+    const mix = (k: 'top' | 'low' | 'sun' | 'hemi' | 'ground', out: THREE.Color, g = glow * 0.75) => out.set(N[k]).lerp(tmp.set(D[k]), day).lerp(tmp.set(S[k]), g); mix('top', this.skyU.top!.value as THREE.Color, glow * 0.45); mix('low', this.skyU.low!.value as THREE.Color); mix('sun', this.skyU.sunC!.value as THREE.Color); this.skyU.stars!.value = 1 - day;
+    // De noche manda la luna, en el lado contrario; ninguna baja del horizonte para que las sombras no se disparen.
+    const moon = up < -0.05, e = moon ? a + Math.PI : a; this.sunDir.set(Math.cos(e), Math.max(0.16, Math.sin(e)), 0.32).normalize(); mix('sun', this.sun.color); this.sun.intensity = moon ? 0.5 * Math.min(1, (-up - 0.05) / 0.2) : D.sunI * Math.min(1, Math.max(0, up + 0.05) / 0.3);
+    mix('hemi', this.hemi.color); mix('ground', this.hemi.groundColor); this.hemi.intensity = 0.5 + (D.hemiI - 0.5) * day; (this.scene.fog as THREE.Fog).color.copy(this.skyU.low!.value as THREE.Color); this.handDay = 1 + 1.4 * day; this.cloudU.color.value.set(N.cloud).lerp(tmp.set(D.cloud), day).lerp(tmp.set(S.cloud), glow * 0.8); this.cloudU.op.value = 0.5 + 0.35 * day;
+  }
+
   load(w: World, env: Env) {
     this.unload(); this.world = w; this.light = new Light(w); const s = SKY[env.sky]; this.amb.value = (env.ambient ?? 1) * 1.6;
     (this.skyU.top!.value as THREE.Color).set(s.top); (this.skyU.low!.value as THREE.Color).set(s.low); (this.skyU.sunC!.value as THREE.Color).set(s.sun); this.skyU.stars!.value = env.sky === 'night' || env.sky === 'end' ? 1 : 0;
-    this.sunDir.set(Math.cos(s.az) * Math.cos(s.el), Math.sin(s.el), Math.sin(s.az) * Math.cos(s.el)).normalize(); this.sun.color.set(s.sun); this.sun.intensity = s.sunI; this.hemi.color.set(s.hemi); this.hemi.groundColor.set(s.ground); this.hemi.intensity = s.hemiI; this.fogFar = env.fog; this.scene.fog = new THREE.Fog(s.low, 50, 100); this.setFog(); this.handHemi.intensity = env.sky === 'night' ? 1.6 : 2.4;
-    this.makeClouds(s.cloud, env.sky === 'night' ? 0.35 : 0.75);
+    this.sunDir.set(Math.cos(s.az) * Math.cos(s.el), Math.sin(s.el), Math.sin(s.az) * Math.cos(s.el)).normalize(); this.sun.color.set(s.sun); this.sun.intensity = s.sunI; this.hemi.color.set(s.hemi); this.hemi.groundColor.set(s.ground); this.hemi.intensity = s.hemiI; this.fogFar = env.fog; this.scene.fog = new THREE.Fog(s.low, 50, 100); this.setFog(); this.handDay = env.sky === 'night' ? 1.6 : 2.4;
+    this.setOcean(w, env.sea); this.makeClouds(s.cloud, env.sky === 'night' ? 0.5 : 0.85);
     for (let cz = 0; cz * CHUNK < w.sz; cz++) for (let cx = 0; cx * CHUNK < w.sx; cx++) { const c: Chunk = { cx, cz, dirty: true }; this.chunks.set(cx + ',' + cz, c); this.queue.push(c); }
   }
-  private makeClouds(color: string, op: number) { this.clouds.clear(); const r = rng(77), n = 90, m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, fog: false, depthWrite: false }), n), q = new THREE.Matrix4(); let i = 0; while (i < n) { const x = (r() - 0.5) * 560, z = (r() - 0.5) * 560; for (let k = 0; k < 4 && i < n; k++) { q.makeScale(12 + r() * 22, 3, 10 + r() * 18).setPosition(x + (r() - 0.5) * 26, r() * 0.5, z + (r() - 0.5) * 24); m.setMatrixAt(i++, q); } } this.clouds.add(m); m.frustumCulled = false; this.clouds.position.y = 96; }
+  /** Nubes de bloques con volumen: una rejilla que se repite sin costura y se difumina a lo lejos. */
+  private cloudU = { color: { value: new THREE.Color() }, op: { value: 1 }, off: { value: new THREE.Vector2() } };
+  private makeClouds(color: string, op: number) {
+    this.cloudU.color.value.set(color); this.cloudU.op.value = op; if (this.clouds.children.length) return;
+    const N = 56, C = 13, r = rng(77), lat = (n: number) => { const g = Array.from({ length: n * n }, r); return (x: number, z: number) => { const a = x / N * n, b = z / N * n, i = Math.floor(a), k = Math.floor(b), u = a - i, v = b - k, q = (p: number, o: number) => g[(o % n) * n + p % n]!; return (q(i, k) * (1 - u) + q(i + 1, k) * u) * (1 - v) + (q(i, k + 1) * (1 - u) + q(i + 1, k + 1) * u) * v; }; }, big = lat(7), fine = lat(20), on = (x: number, z: number) => { x = (x + N) % N; z = (z + N) % N; return big(x, z) * 0.62 + fine(x, z) * 0.38 > 0.565; };
+    const pos: number[] = [], mid: number[] = [], lum: number[] = [], quad = (cx: number, cz: number, l: number, p: number[][]) => { for (const k of [0, 1, 2, 0, 2, 3]) { pos.push(...p[k]!); mid.push(cx, cz); lum.push(l); } }, h = C / 2, y = 5;
+    for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) if (on(x, z)) { const X = x * C, Z = z * C; quad(X, Z, 1, [[-h, y, h], [h, y, h], [h, y, -h], [-h, y, -h]]); quad(X, Z, 0.8, [[-h, 0, -h], [h, 0, -h], [h, 0, h], [-h, 0, h]]); if (!on(x + 1, z)) quad(X, Z, 0.92, [[h, 0, h], [h, 0, -h], [h, y, -h], [h, y, h]]); if (!on(x - 1, z)) quad(X, Z, 0.92, [[-h, 0, -h], [-h, 0, h], [-h, y, h], [-h, y, -h]]); if (!on(x, z + 1)) quad(X, Z, 0.87, [[-h, 0, h], [h, 0, h], [h, y, h], [-h, y, h]]); if (!on(x, z - 1)) quad(X, Z, 0.87, [[h, 0, -h], [-h, 0, -h], [-h, y, -h], [h, y, -h]]); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('mid', new THREE.Float32BufferAttribute(mid, 2)); g.setAttribute('lum', new THREE.Float32BufferAttribute(lum, 1)); const L = (N * C).toFixed(1);
+    const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, uniforms: this.cloudU, vertexShader: `attribute vec2 mid; attribute float lum; uniform vec2 off; varying float l, a; void main(){ vec2 c = mod(mid + off, ${L}) - ${L} * 0.5; l = lum; a = 1.0 - smoothstep(190.0, 340.0, length(c)); gl_Position = projectionMatrix * modelViewMatrix * vec4(position + vec3(c.x, 0.0, c.y), 1.0); }`, fragmentShader: 'uniform vec3 color; uniform float op; varying float l, a; void main(){ if (a < 0.01) discard; gl_FragColor = vec4(color * l, op * a);\n#include <colorspace_fragment>\n}' })); m.frustumCulled = false; m.renderOrder = -5; this.clouds.add(m); this.clouds.position.y = 104;
+  }
+  /** Luz del sitio entre 0 y 1: oscurece criaturas y mano dentro de las cuevas. */
+  lum(x: number, y: number, z: number) { const w = this.world, l = this.light; if (!w || !l) return 1; const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z); if (X < 0 || Y < 0 || Z < 0 || X >= w.sx || Y >= w.sy || Z >= w.sz) return 1; const i = (Y * w.sz + Z) * w.sx + X, s = l.sky[i]! / 15, b = l.blk[i]! / 15; return Math.max(0.2, s * s, Math.min(1, b * 1.1)); }
+  /** Bajo el agua la vista se acorta y todo se tiñe de azul. */
+  private sunk = false; private dry = new THREE.Color(); private handL = 1; private handDay = 2.2;
+  private dive(p: THREE.Vector3, dt: number) {
+    const w = this.world, f = this.scene.fog as THREE.Fog | null; if (!w || !f) return; const on = w.get(Math.floor(p.x), Math.floor(p.y + 0.1), Math.floor(p.z)) === B.WATER; if (on !== this.sunk) { this.sunk = on; if (on) this.dry.copy(f.color); else { f.color.copy(this.dry); this.setFog(); } this.canvas.classList.toggle('sunk', on); this.sky.visible = this.clouds.visible = !on; if (!on) this.gl.setClearColor('#000000'); } if (on) { f.color.set('#1c4d93').multiplyScalar(Math.max(0.35, Math.min(1, this.hemi.intensity / 1.6))); f.near = 1; f.far = 34; this.gl.setClearColor(f.color); }
+    this.handL += (this.lum(p.x, p.y, p.z) - this.handL) * Math.min(1, dt * 6); this.handKey.intensity = 1.2 * this.handL; this.handHemi.intensity = this.handDay * this.handL;
+  }
   unload() {
-    for (const c of this.chunks.values()) this.freeChunk(c); this.chunks.clear(); this.queue = []; this.dirty.clear(); for (const d of this.drops.values()) d.o.removeFromParent(); this.drops.clear(); for (const s of this.shots.values()) s.o.removeFromParent(); this.shots.clear(); this.setLabels([]); this.zone(0, 0, 0); this.fx.clear(); this.outline.visible = this.crack.visible = false; this.world = null;
+    for (const c of this.chunks.values()) this.freeChunk(c); this.chunks.clear(); this.queue = []; this.dirty.clear(); for (const d of this.drops.values()) d.o.removeFromParent(); this.drops.clear(); for (const s of this.shots.values()) s.o.removeFromParent(); this.shots.clear(); this.setLabels([]); this.zone(0, 0, 0); this.ocean?.removeFromParent(); this.ocean = null; this.fx.clear(); this.outline.visible = this.crack.visible = false; this.world = null;
   }
   private freeChunk(c: Chunk) { for (const k of ['solid', 'blend'] as const) { const m = c[k]; if (m) { m.removeFromParent(); m.geometry.dispose(); c[k] = undefined; } } }
   private build(c: Chunk) {
@@ -116,7 +151,7 @@ export class View {
     for (const s of this.shots.values()) { s.t += dt; if (s.k === 'tnt') { const f = Math.floor(s.t * 5) % 2 ? 0.75 : 0; for (const m of (s.o as THREE.Mesh).material as THREE.MeshLambertMaterial[]) m.emissive.setScalar(f); s.o.scale.setScalar(0.98 + Math.max(0, s.t - 2.2) * 0.4); continue; } s.o.position.addScaledVector(s.v, dt); s.v.y -= s.g * dt; if (s.k === 'arrow') s.o.lookAt(s.o.position.clone().sub(s.v)); else { s.o.rotation.y += dt * 9; } if (s.k === 'fireball') this.fx.trail('flame', s.o.position.x, s.o.position.y, s.o.position.z); }
     if (this.zoneM) { this.zoneR += (this.zoneTo - this.zoneR) * Math.min(1, dt * 1.5); this.zoneM.scale.set(this.zoneR, 1, this.zoneR); }
     for (const l of this.labels) { const d = l.position.distanceTo(p); l.material.opacity = Math.min(1, Math.max(0, (62 - d) / 14)); l.visible = d < 62; }
-    this.fx.update(dt, this.world); this.sky.position.copy(p); this.clouds.position.x = p.x * 0.6 + ((time.value * 1.1) % 200) - 100; this.clouds.position.z = p.z * 0.6;
+    this.fx.update(dt, this.world); this.sky.position.copy(p); this.clouds.position.x = p.x; this.clouds.position.z = p.z; this.cloudU.off.value.set(time.value * 1.1 - p.x, -p.z); this.dive(p, dt);
     // La sombra se mueve a saltos de un téxel para que no tiemble.
     const st = 92 / this.sun.shadow.mapSize.x * 8, t = this.sun.target.position; t.set(Math.round(p.x / st) * st, Math.round(p.y / st) * st, Math.round(p.z / st) * st); this.sun.position.copy(t).addScaledVector(this.sunDir, 120);
     this.gl.clear(); this.gl.render(this.scene, this.cam); if (hand) { this.gl.clearDepth(); this.gl.render(this.handScene, this.handCam); }

@@ -12,7 +12,7 @@ const byKey = (k: string) => BLOCKS.findIndex((b) => b.key === k);
 
 const NPC_SKIN: Record<GameId, Partial<Look>> = {
   bedwars: { skin: 'knight' }, skywars: { skin: 'astronaut' }, tntrun: { skin: 'lava' }, spleef: { skin: 'robot' }, build: { shirtStyle: 3, shirt: 3, hat: 'cap' },
-  parkour: { skin: 'slimeman' }, murder: { skin: 'ninja', hat: 'tophat' }, bridge: { shirt: 1, pants: 2, shirtStyle: 1 }, survival: { skin: 'pirate' }, oneblock: { skin: 'wizard' },
+  parkour: { skin: 'slimeman' }, murder: { skin: 'ninja', hat: 'tophat' }, bridge: { shirt: 1, pants: 2, shirtStyle: 1 }, survival: { skin: 'pirate' }, oneblock: { skin: 'wizard' }, solo: { hat: 'cap', shirt: 8, shirtStyle: 5, pants: 9 },
 };
 
 export function lobbyMap(): LobbyMap {
@@ -47,11 +47,11 @@ export function lobbyMap(): LobbyMap {
     }
   };
 
-  // Diez portales: tres al norte, tres al sur, dos a cada lado.
+  // Once portales: tres al norte, tres al sur, dos al este y tres al oeste.
   const spots: [number, number, 0 | 1 | 2 | 3][] = [
-    [-25, -38, 0], [0, -41, 0], [25, -38, 0], [41, -13, 1], [41, 13, 1], [25, 38, 2], [0, 41, 2], [-25, 38, 2], [-41, 13, 3], [-41, -13, 3],
+    [-25, -38, 0], [0, -41, 0], [25, -38, 0], [41, -13, 1], [41, 13, 1], [25, 38, 2], [0, 41, 2], [-25, 38, 2], [-42, 17, 3], [-42, 0, 3], [-42, -17, 3],
   ];
-  const order: GameId[] = ['skywars', 'bedwars', 'bridge', 'tntrun', 'spleef', 'survival', 'oneblock', 'build', 'parkour', 'murder'];
+  const order: GameId[] = ['skywars', 'bedwars', 'bridge', 'tntrun', 'spleef', 'survival', 'oneblock', 'build', 'parkour', 'solo', 'murder'];
   spots.forEach(([dx, dz, side], i) => {
     const m = MODES.find((q) => q.id === order[i])!, bl = byKey(m.block);
     const px = C + dx, pz = C + dz;
@@ -174,6 +174,7 @@ function crown(mode: GameId, put: Put, r: ReturnType<typeof rng>) {
     case 'murder': box(-3, 11, 0, 3, 13, 3, B.SPRUCE_PLANKS); box(-2, 12, 0, -1, 12, 0, stained('yellow')); box(1, 12, 0, 2, 12, 0, stained('yellow')); box(-2, 14, 0, 2, 14, 3, concrete('purple')); box(-1, 15, 1, 1, 15, 2, concrete('purple')); break;
     case 'bridge': box(-4, 11, 1, -1, 11, 2, concrete('red')); box(0, 11, 1, 0, 11, 2, B.QUARTZ); box(1, 11, 1, 4, 11, 2, concrete('blue')); put(-4, 12, 1, wool('red')); put(-4, 13, 1, wool('red')); put(4, 12, 1, wool('blue')); put(4, 13, 1, wool('blue')); break;
     case 'survival': box(-2, 11, 0, -2, 14, 0, B.LOG); box(2, 11, 0, 2, 14, 0, B.LOG); box(-3, 15, 0, 3, 16, 3, B.LEAVES); put(0, 11, 1, B.CHEST); put(-1, 11, 2, B.HAY); break;
+    case 'solo': box(-3, 11, 0, 3, 11, 3, B.GRASS); box(-3, 12, 1, -1, 13, 3, B.PLANKS); box(-3, 14, 1, -1, 14, 3, B.SPRUCE_PLANKS); put(-2, 12, 1, 0); put(0, 12, 1, B.CRAFTING); put(1, 12, 1, B.CHEST); box(2, 12, 2, 2, 14, 2, B.LOG); box(1, 15, 1, 3, 16, 3, B.LEAVES); put(0, 12, 0, B.TORCH); break;
     case 'oneblock': put(0, 12, 1, B.GRASS); put(0, 13, 1, B.POPPY); for (let i = 0; i < 6; i++) put(r.int(-3, 3), 11 + r.int(0, 4), 3, stained('lime')); break;
   }
 }

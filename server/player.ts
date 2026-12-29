@@ -8,6 +8,8 @@ export class Player {
   readonly id: number; readonly s: Session;
   x = 0; y = 0; z = 0; yaw = 0; pitch = 0; flags = 0; slot = 0;
   hp = 20; abs = 0; armor = 0; inv: Slot[] = emptyInv(); invDirty = true;
+  /** Hambre y aire: −1 si el modo no los usa. */
+  food = -1; sat = 0; air = 10; tired = 0;
   team = -1; alive = true; spec = false; away = false;
   kills = 0; deaths = 0; score = 0;
   // Movimiento

@@ -114,7 +114,7 @@ const paint: Record<string, Paint> = {
   gravel: stones(['#625e5c', '#767170', '#8a8583', '#9d9896', '#b3adaa'], '#6b6664', 24, 0.42),
   snow: (p) => p.mottle(['#dcebf2', '#e8f3f7', '#f3f9fb', '#fdfeff'], [1.4, 4, 7, 3], SOFT),
   ice: (p) => { p.mottle(['#7eaaeb', '#8fb8f2', '#9fc5f7', '#b0d2fb'], [2, 5, 5, 2], SOFT); for (const [x, y, n, d] of [[2, 1, 6, 1], [9, 3, 5, 1], [4, 10, 5, -1], [12, 9, 6, 1], [7, 7, 3, -1]] as const) for (let k = 0; k < n; k++) { p.dot(x + (k >> 1) * d, y + k, '#dcecff'); if (k % 2) p.dot(x + (k >> 1) * d + 1, y + k, '#c4dcff'); } },
-  water: (p) => { const f = p.field([8, 8, 1], [4, 4, 0.7]); for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) { const v = Math.abs(((f[y * T + x]! * 3.1) % 1) - 0.5); p.set(x, y, v < 0.07 ? '#7fc0f2' : v < 0.16 ? '#4f93de' : '#3570c8', 0.97 + p.r() * 0.06, v < 0.07 ? 205 : 180); } },
+  water: (p) => { const f = p.field([8, 8, 1], [4, 4, 0.7]); for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) { const v = Math.abs(((f[y * T + x]! * 3.1) % 1) - 0.5); p.set(x, y, v < 0.06 ? '#5fa3e2' : v < 0.16 ? '#4483d4' : '#3570c8', 0.97 + p.r() * 0.06, v < 0.06 ? 195 : 180); } },
   glass: frame('#d7eef4', 0, '#c8e2ea', 255),
   bricks: bricks(['#8a3f2e', '#9a4a37', '#a85542', '#b5624e'], '#b9ada2', 8, 4), stone_bricks: bricks(['#74777b', '#808388', '#8b8e93', '#96999e'], '#54575b', 16, 8),
   mossy_bricks: (p) => { paint.stone_bricks!(p); const f = p.field([4, 4, 1], [2, 2, 0.6], [1, 1, 0.4]); f.forEach((v, i) => { const x = i % T, y = Math.floor(i / T), e = y % 8 > 5 || y % 8 === 0 ? 0.16 : 0; if (v + e > 1.12) p.set(x, y, ['#48762c', '#5a8c38', '#6da047'][Math.floor(p.r() * 3)]!); }); },

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
 import { B, BASE, BLOCKS, SOLID, isBed, toward } from '../shared/blocks.ts';
-import { I, digTime, isPlaceable, itemDef, type Slot } from '../shared/items.ts';
+import { I, RECIPES, digTime, isPlaceable, itemDef, recipeIn, type Slot } from '../shared/items.ts';
 import type { GameMap, P3, P4 } from '../shared/maps/types.ts';
+import { MOBS } from '../shared/mobs.ts';
 import { modeInfo, type ModeId } from '../shared/modes.ts';
 import { EYE, EYE_SNEAK, GRAVITY, HEIGHT, JUMP, WIDTH, bodyCollides, lookDir, newBody, onGround, step, supports, type Body, type Input } from '../shared/physics.ts';
 import { F, TICK, encodeSnap, type C2S, type DropInfo, type EntInfo, type Label, type MoveMsg, type ResultRow, type RoomInfo, type RoomState, type S2C, type Sidebar, type Snap } from '../shared/protocol.ts';
@@ -13,11 +14,11 @@ import * as Inv from './inventory.ts';
 import { Player } from './player.ts';
 import type { Session } from './session.ts';
 
-export interface Chest { s: Slot[]; tier: number; p: P3 }
+export interface Chest { s: Slot[]; tier: number; p: P3; f?: Oven }
 interface Drop extends DropInfo { t: number; until: number }
-interface Shot { id: number; k: string; x: number; y: number; z: number; vx: number; vy: number; vz: number; by: Player; t: number; dmg: number; g: number }
-export interface Mob { id: number; kind: string; b: Body; hp: number; yaw: number; think: number; inp: Input; nextHit: number; hurtUntil: number }
-export interface Hurt { by?: Player | null; cause: 'melee' | 'arrow' | 'fall' | 'void' | 'boom' | 'zone' | 'mob' | 'knife' | 'magma'; kx?: number; kz?: number }
+interface Shot { id: number; k: string; x: number; y: number; z: number; vx: number; vy: number; vz: number; by: Player | null; from?: Mob; t: number; dmg: number; g: number }
+export interface Mob { id: number; kind: string; b: Body; hp: number; yaw: number; think: number; inp: Input; nextHit: number; hurtUntil: number; sent?: string; fuse?: number; flee?: number; angry?: boolean }
+export interface Hurt { by?: Player | null; cause: 'melee' | 'arrow' | 'fall' | 'void' | 'boom' | 'zone' | 'mob' | 'knife' | 'magma' | 'hunger' | 'drown'; kx?: number; kz?: number }
 
 export interface RoomHost {
   /** Devuelve al jugador al lobby. */
@@ -26,13 +27,24 @@ export interface RoomHost {
   destroy(r: Room): void;
   saveParkour(s: Session, course: string, ms: number): Promise<{ best: number; record: boolean; first: boolean } | null>;
   daily(s: Session): void;
+  /** Guarda el mundo de Supervivencia; sin `data` solo cambia el estado (posición, mochila, hora). */
+  saveWorld(uid: number, data: Uint8Array | null, state: SoloState): Promise<void>;
+  /** Logro de Supervivencia: paga una sola vez por cuenta. */
+  goal(s: Session, id: string, coins: number): void;
   /** Jugadores por minijuego, para los carteles del lobby. */
   counts(): Record<string, number>;
   /** Vuelve a crear una sala privada con el mismo código y su gente. */
   rematch(r: Room): void;
   changed(): void;
 }
-export interface RoomOpts { id: string; code: string; priv: boolean; variant?: string; host: string }
+export interface RoomOpts { id: string; code: string; priv: boolean; variant?: string; host: string; solo?: { uid: number; seed: number; saved?: { data: Uint8Array; state: SoloState } } }
+/** Todo lo que se guarda de un mundo de Supervivencia además de sus bloques. */
+export interface SoloState {
+  v: 1; seed: number; time: number; day: number; spawn: P4; bed: P3 | null; goals: string[]; kills: number; deaths: number;
+  me: { at: P4; hp: number; abs: number; food: number; sat: number; inv: Slot[]; armor: number } | null;
+  chests: { p: P3; s: Slot[]; tier: number; f?: Oven }[]; mobs: [kind: string, x: number, y: number, z: number][];
+}
+export interface Oven { burn: number; max: number; cook: number }
 
 const REACH = 5.6, HIT = 3.4;
 const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
@@ -64,7 +76,7 @@ export abstract class Room {
   roster = new Map<number, Player>();
 
   constructor(mode: ModeId, map: GameMap, hub: RoomHost, o: RoomOpts) {
-    this.mode = mode; this.map = map; this.world = map.world.orient(); this.hub = hub;
+    this.mode = mode; this.map = map; this.world = map.kept ? map.world : map.world.orient(); this.hub = hub;
     this.id = o.id; this.code = o.code; this.priv = o.priv; this.variant = o.variant; this.host = o.host;
     const info = modeInfo(mode); if (info) { this.min = info.min; this.max = info.max; }
     for (const c of map.chests) this.chests.set(key(...c.p), { s: Inv.emptyInv(27), tier: c.tier, p: c.p });
@@ -85,7 +97,7 @@ export abstract class Room {
   alloc() { do { this.nextId = this.nextId >= 65000 ? 1 : this.nextId + 1; } while (this.players.has(this.nextId) || this.mobs.has(this.nextId)); return this.nextId; }
 
   // ------------------------------------------------------------ Entrada y salida
-  canJoin(spec: boolean) {
+  canJoin(spec: boolean): string | null {
     if (this.closed) return 'La sala se está cerrando.';
     if (spec) return this.mode === 'lobby' ? 'No se puede observar el lobby.' : null;
     if (this.active.length >= this.max) return 'La sala está llena.';
@@ -101,7 +113,7 @@ export abstract class Room {
     if (!spec) { this.setup(p); if (this.state === 'playing') this.roster.set(s.uid, p); }
     this.sync(p);
     this.cast({ t: 'join', e: this.info(p) }, p);
-    if (!spec && this.mode !== 'lobby') this.say(`${p.name} ha entrado (${this.active.length}/${this.max})`, '#9fe8a0');
+    if (!spec && this.mode !== 'lobby' && this.max > 1) this.say(`${p.name} ha entrado (${this.active.length}/${this.max})`, '#9fe8a0');
     this.onJoin(p);
     this.checkCountdown();
     this.hub.changed();
@@ -227,7 +239,7 @@ export abstract class Room {
     const all = this.now - this.full > 2000; if (all) this.full = this.now;
     const out: Snap[] = [];
     for (const p of this.players.values()) if (!p.spec && (all || p.moved)) { p.moved = false; out.push({ id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, flags: (p.flags & ~(F.USING | F.HIDDEN)) | (p.useAt ? F.USING : 0) | (p.alive ? 0 : F.HIDDEN), held: this.shownItem(p) }); }
-    for (const m of this.mobs.values()) out.push({ id: m.id, x: m.b.x, y: m.b.y, z: m.b.z, yaw: m.yaw, pitch: 0, flags: m.b.ground ? F.GROUND : 0, held: 0 });
+    for (const m of this.mobs.values()) { const k = `${m.b.x.toFixed(2)},${m.b.y.toFixed(2)},${m.b.z.toFixed(2)},${m.yaw.toFixed(1)},${m.fuse ? 1 : 0}`; if (!all && k === m.sent) continue; m.sent = k; out.push({ id: m.id, x: m.b.x, y: m.b.y, z: m.b.z, yaw: m.yaw, pitch: 0, flags: (m.b.ground ? F.GROUND : 0) | (m.fuse ? F.USING : 0), held: m.kind === 'skeleton' ? I.BOW : 0 }); }
     for (let i = 0; i < out.length || i === 0; i += 255) { if (!out.length) break; const d = encodeSnap(this.now & 0xffffffff, out.slice(i, i + 255)); for (const p of this.players.values()) p.s.snap(d); }
   }
   private sendSides() { for (const p of this.players.values()) { const s = this.side(p), j = JSON.stringify(s); if (j !== p.sideCache) { p.sideCache = j; p.send({ t: 'side', s }); } } }
@@ -238,7 +250,7 @@ export abstract class Room {
     }
     if (p.spec || !p.alive) return;
     if (p.useAt && itemDef(p.held)?.kind === 'food' && this.now - p.useAt >= 1300) this.eat(p);
-    if (this.regen && p.hp < 20 && this.now > p.nextRegen) { p.nextRegen = this.now + 2600; if (this.now - p.lastHitAt > 4500) { p.hp = Math.min(20, p.hp + 1); this.sendHp(p); } }
+    if (this.regen && p.food < 0 && p.hp < 20 && this.now > p.nextRegen) { p.nextRegen = this.now + 2600; if (this.now - p.lastHitAt > 4500) { p.hp = Math.min(20, p.hp + 1); this.sendHp(p); } }
     if (this.fallDamage && this.state === 'playing' && this.tickN % 12 === 0 && p.grounded && this.world.get(Math.floor(p.x), Math.floor(p.y - 0.1), Math.floor(p.z)) === B.MAGMA && !(p.flags & F.SNEAK)) this.hurt(p, 1, { cause: 'magma' });
     if (this.tickN % 4 === 0 && p.y < this.voidY) this.onVoid(p);
   }
@@ -380,13 +392,13 @@ export abstract class Room {
   }
 
   // ------------------------------------------------------------ Combate
-  sendHp(p: Player, hurt = false) { p.send({ t: 'hp', hp: Math.ceil(p.hp * 10) / 10, abs: p.abs, hurt }); }
+  sendHp(p: Player, hurt = false) { p.send({ t: 'hp', hp: Math.ceil(p.hp * 10) / 10, abs: p.abs, hurt, ...(p.food >= 0 && { food: Math.ceil(p.food), air: p.air }) }); }
   sendCaps(p: Player) { p.send({ t: 'caps', fly: p.fly || p.spec, build: p.build && !p.spec, pvp: this.pvp, creative: p.creative, djump: p.djump }); }
   private onAttack(p: Player, id: number) {
     if (!p.alive || p.spec || Date.now() < p.nextAttack || !p.acts.take()) return;
     p.nextAttack = Date.now() + 120; this.cast({ t: 'swing', id: p.id }, p);
     const e = this.eye(p), dir = lookDir(p.yaw, p.pitch), mob = this.mobs.get(id), v = this.players.get(id);
-    if (mob) { if (distBox(e, mob.b) <= HIT + 0.4) { this.hurtMob(mob, itemDef(p.held)?.damage ?? 1, p); mob.b.vx += dir[0] * 7; mob.b.vz += dir[2] * 7; mob.b.vy = 5; } return; }
+    if (mob) { if (distBox(e, mob.b) <= HIT + 0.4) { this.hurtMob(mob, itemDef(p.held)?.damage ?? 1, p); mob.b.vx += dir[0] * 7; mob.b.vz += dir[2] * 7; mob.b.vy = 5; this.onHit(p, mob); } return; }
     if (!v || v === p || v.spec || !v.alive || !this.pvp) return;
     // Compensación de latencia: vale la posición de la víctima en los últimos 300 ms.
     const past = [v, ...v.hist.filter((q) => Date.now() - q.t < 300)];
@@ -406,7 +418,7 @@ export abstract class Room {
     const now = this.now; if (h.cause !== 'void' && h.cause !== 'zone') { if (now < v.safeUntil) return false; if (now < v.hurtUntil && h.cause !== 'boom') return false; v.hurtUntil = now + 420; }
     if (h.by) { v.lastHitBy = h.by; v.safeUntil = 0; h.by.safeUntil = 0; }
     v.lastHitAt = now;
-    if (h.cause !== 'fall' && h.cause !== 'void' && h.cause !== 'zone' && h.cause !== 'knife') n *= 1 - Math.min(0.8, (itemDef(v.armor)?.armor ?? 0) + (v.d.prot ?? 0));
+    if (h.cause !== 'fall' && h.cause !== 'void' && h.cause !== 'zone' && h.cause !== 'knife' && h.cause !== 'hunger' && h.cause !== 'drown') n *= 1 - Math.min(0.8, (itemDef(v.armor)?.armor ?? 0) + (v.d.prot ?? 0));
     if (v.useAt && h.by) v.useAt = 0;
     const a = Math.min(v.abs, n); v.abs -= a; v.hp -= n - a;
     this.cast({ t: 'hurt', id: v.id });
@@ -426,7 +438,7 @@ export abstract class Room {
   }
   deathText(v: Player, by: Player | null, cause: Hurt['cause']): string {
     if (by) return cause === 'void' ? `${v.name} cayó al vacío empujado por ${by.name}` : cause === 'arrow' ? `${v.name} recibió un flechazo de ${by.name}` : cause === 'boom' ? `${by.name} hizo volar a ${v.name}` : `${by.name} eliminó a ${v.name}`;
-    return { void: `${v.name} cayó al vacío`, fall: `${v.name} cayó desde muy alto`, zone: `${v.name} no escapó del borde`, mob: `${v.name} cayó ante una criatura`, boom: `${v.name} explotó`, magma: `${v.name} se quemó los pies`, melee: `${v.name} murió`, arrow: `${v.name} murió`, knife: `${v.name} murió` }[cause];
+    return { void: `${v.name} cayó al vacío`, fall: `${v.name} cayó desde muy alto`, zone: `${v.name} no escapó del borde`, mob: `${v.name} cayó ante una criatura`, boom: `${v.name} explotó`, magma: `${v.name} se quemó los pies`, hunger: `${v.name} murió de hambre`, drown: `${v.name} se ahogó`, melee: `${v.name} murió`, arrow: `${v.name} murió`, knife: `${v.name} murió` }[cause];
   }
   /** Pasa a espectador hasta el final de la partida. */
   eliminate(v: Player) {
@@ -452,7 +464,7 @@ export abstract class Room {
     const it = itemDef(p.held); if (!it) return;
     if (this.onUseItem(p, p.held)) return;
     if (it.kind === 'bow') { if (Inv.count(p.inv, I.ARROW) > 0 && this.canShoot(p)) p.useAt = this.now; }
-    else if (it.kind === 'food') { if (p.hp < 20 || it.absorb) p.useAt = this.now; }
+    else if (it.kind === 'food') { if (this.hungry(p) || it.absorb) p.useAt = this.now; }
     else if (it.kind === 'armor') { const old = p.armor; p.armor = p.held; p.inv[p.slot] = old ? [old, 1] : null; p.invDirty = true; this.cast({ t: 'ent', id: p.id, p: { armor: p.armor } }); this.snd('equip', p); }
     else if (it.kind === 'throw' && this.canShoot(p)) {
       if (this.now < (p.cool.get('throw') ?? 0)) return;
@@ -467,11 +479,17 @@ export abstract class Room {
     }
     p.useAt = 0;
   }
-  private eat(p: Player) { const it = itemDef(p.held)!; p.useAt = 0; this.spend(p); p.hp = Math.min(20, p.hp + (it.heal ?? 0)); p.abs = Math.max(p.abs, it.absorb ?? 0); this.sendHp(p); this.snd('eat', p); }
+  private eat(p: Player) { const it = itemDef(p.held)!; p.useAt = 0; this.spend(p); if (!this.fed(p, it.heal ?? 0)) p.hp = Math.min(20, p.hp + (it.heal ?? 0)); p.abs = Math.max(p.abs, it.absorb ?? 0); this.sendHp(p); this.snd('eat', p); }
   shoot(p: Player, k: string, v: number, g: number, dmg: number) {
     const e = this.eye(p), d = lookDir(p.yaw, p.pitch), id = this.alloc();
     const s: Shot = { id, k, x: e[0] + d[0] * 0.3, y: e[1] - 0.1, z: e[2] + d[2] * 0.3, vx: d[0] * v, vy: d[1] * v, vz: d[2] * v, by: p, t: this.now, dmg, g };
     this.shots.set(id, s); this.cast({ t: 'shot', id, k, x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, by: p.id }); this.cast({ t: 'swing', id: p.id }, p);
+  }
+  /** Flecha de una criatura: apunta al pecho con algo de desvío y compensa la caída. */
+  mobShoot(m: Mob, to: Player, v = 24, dmg = 3) {
+    const x = m.b.x, y = m.b.y + 1.5, z = m.b.z, dx = to.x - x, dz = to.z - z, h = Math.hypot(dx, dz) || 1, t = h / v, j = () => (Math.random() - 0.5) * 1.6, id = this.alloc();
+    const s: Shot = { id, k: 'arrow', x: x + dx / h * 0.5, y, z: z + dz / h * 0.5, vx: dx / h * v + j(), vy: (to.y + 1 - y) / t + 10 * t + j() * 0.6, vz: dz / h * v + j(), by: null, from: m, t: this.now, dmg, g: 20 };
+    this.shots.set(id, s); this.cast({ t: 'shot', id, k: 'arrow', x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, by: m.id });
   }
   private tickShots() {
     const dt = 1 / TICK;
@@ -480,17 +498,17 @@ export abstract class Room {
       const hit = raycast(this.world, s.x, s.y, s.z, dx, dy, dz, len, true); let best = hit?.dist ?? len, who: Player | Mob | null = null;
       const test = (q: Player | Mob, b: { x: number; y: number; z: number }) => { const r = rayBox(s.x, s.y, s.z, dx, dy, dz, b.x - 0.42, b.y - 0.1, b.z - 0.42, b.x + 0.42, b.y + 1.95, b.z + 0.42); if (r && r.t < best) { best = r.t; who = q; } };
       for (const q of this.players.values()) if (q.alive && !q.spec && (q !== s.by || this.now - s.t > 600)) test(q, q);
-      for (const m of this.mobs.values()) test(m, m.b);
+      if (!s.from) for (const m of this.mobs.values()) test(m, m.b);
       const ox = s.x, oy = s.y, oz = s.z;
       s.x += dx * best; s.y += dy * best; s.z += dz * best; s.vy -= s.g * dt;
       const target = who as Player | Mob | null;
       if (target || hit) {
         this.shots.delete(s.id); this.cast({ t: 'unshot', id: s.id });
-        if (s.k === 'pearl') { if (s.by.alive && this.players.has(s.by.id)) { this.pearl(s.by, s.x - dx * 0.5, s.y - dy * 0.5, s.z - dz * 0.5); } }
+        if (s.k === 'pearl') { if (s.by?.alive && this.players.has(s.by.id)) { this.pearl(s.by, s.x - dx * 0.5, s.y - dy * 0.5, s.z - dz * 0.5); } }
         else if (s.k === 'fireball') this.explode(s.x - dx * 0.2, s.y - dy * 0.2, s.z - dz * 0.2, 2.6, 9, s.by);
-        else if (target instanceof Player) { const h = Math.hypot(s.vx, s.vz) || 1, k = s.k === 'arrow' ? 6 : 5.5; if (this.hurt(target, s.dmg, { by: s.by, cause: 'arrow', kx: s.vx / h * k, kz: s.vz / h * k })) this.snd('ding', s.by); }
+        else if (target instanceof Player) { const h = Math.hypot(s.vx, s.vz) || 1, k = s.k === 'arrow' ? 6 : 5.5; if (this.hurt(target, s.dmg, { by: s.by, cause: 'arrow', kx: s.vx / h * k, kz: s.vz / h * k }) && s.by) this.snd('ding', s.by); }
         else if (target) this.hurtMob(target, s.dmg, s.by);
-        else if (hit) this.onShotBlock(s.k, hit.x, hit.y, hit.z, s.by);
+        else if (hit && s.by) this.onShotBlock(s.k, hit.x, hit.y, hit.z, s.by);
         void ox; void oy; void oz;
       } else if (s.y < -10 || this.now - s.t > 8000) { this.shots.delete(s.id); this.cast({ t: 'unshot', id: s.id }); }
     }
@@ -526,25 +544,36 @@ export abstract class Room {
   give(p: Player, id: number, n = 1) { const left = Inv.add(p.inv, id, n); if (left) this.drop(p.x, p.y + 0.3, p.z, id, left); p.invDirty = true; }
 
   // ------------------------------------------------------------ Criaturas
-  spawnMob(kind: string, x: number, y: number, z: number) { if (this.mobs.size >= 24) return; const m: Mob = { id: this.alloc(), kind, b: newBody(x, y, z), hp: kind === 'zombie' ? 14 : kind === 'slime' ? 8 : 6, yaw: Math.random() * 6.28, think: 0, nextHit: 0, hurtUntil: 0, inp: { fwd: 0, side: 0, jump: false, sneak: false, sprint: false, yaw: 0 } }; this.mobs.set(m.id, m); this.cast({ t: 'join', e: mobInfo(m) }); }
-  hurtMob(m: Mob, n: number, by: Player | null) { if (this.now < m.hurtUntil) return; m.hurtUntil = this.now + 350; m.hp -= n; this.cast({ t: 'hurt', id: m.id }); if (m.hp <= 0) { this.mobs.delete(m.id); this.fx('poof', m.b.x, m.b.y + 0.8, m.b.z); this.cast({ t: 'leave', id: m.id }); this.onMobDeath(m, by); } }
+  spawnMob(kind: string, x: number, y: number, z: number) { if (this.mobs.size >= 24) return null; const m: Mob = { id: this.alloc(), kind, b: newBody(x, y, z), hp: MOBS[kind]?.hp ?? 6, yaw: Math.random() * 6.28, think: 0, nextHit: 0, hurtUntil: 0, inp: { fwd: 0, side: 0, jump: false, sneak: false, sprint: false, yaw: 0 } }; this.mobs.set(m.id, m); this.cast({ t: 'join', e: mobInfo(m) }); return m; }
+  hurtMob(m: Mob, n: number, by: Player | null) { if (this.now < m.hurtUntil) return; m.hurtUntil = this.now + 350; m.hp -= n; m.angry = true; if (!MOBS[m.kind]?.foe) { m.flee = this.now + 5000; m.think = 0; } this.cast({ t: 'hurt', id: m.id }); if (m.hp <= 0) { this.mobs.delete(m.id); this.fx('poof', m.b.x, m.b.y + 0.8, m.b.z); this.cast({ t: 'leave', id: m.id }); this.onMobDeath(m, by); } }
+  sight = 14;
   private tickMobs() {
+    const w = this.world;
     for (const m of [...this.mobs.values()]) {
+      const info = MOBS[m.kind]!, b = m.b;
       if (this.now > m.think) {
-        m.think = this.now + 250 + Math.random() * 200;
-        let near: Player | null = null, best = 14; if (m.kind !== 'pig') for (const p of this.living) { const d = Math.hypot(p.x - m.b.x, p.z - m.b.z); if (d < best && Math.abs(p.y - m.b.y) < 5) { best = d; near = p; } }
-        if (near) { m.inp.yaw = Math.atan2(-(near.x - m.b.x), -(near.z - m.b.z)); m.inp.fwd = best > 0.9 ? 1 : 0; if (best < 1.5 && Math.abs(near.y - m.b.y) < 1.6 && this.now > m.nextHit) { m.nextHit = this.now + 1100; this.hurt(near, m.kind === 'zombie' ? 3 : 2, { cause: 'mob', kx: -Math.sin(m.inp.yaw) * 6, kz: -Math.cos(m.inp.yaw) * 6 }); this.cast({ t: 'swing', id: m.id }); } }
-        else if (Math.random() < 0.3) { m.inp.yaw = Math.random() * 6.28; m.inp.fwd = Math.random() < 0.6 ? 1 : 0; }
-        // Se para ante el vacío y salta los escalones.
-        const ax = m.b.x - Math.sin(m.inp.yaw) * 0.9, az = m.b.z - Math.cos(m.inp.yaw) * 0.9;
-        if (m.inp.fwd && m.b.ground && this.settle(ax, m.b.y + 0.5, az) < m.b.y - 3) m.inp.fwd = 0;
-        m.inp.jump = m.kind === 'slime' ? !!m.inp.fwd : !!m.inp.fwd && this.world.solid(Math.floor(ax), Math.floor(m.b.y + 0.2), Math.floor(az));
+        m.think = this.now + 250 + Math.random() * 200; m.inp.fwd = Math.min(1, m.inp.fwd);
+        let near: Player | null = null, best = this.sight; if (this.hunts(m)) for (const p of this.living) { const d = Math.hypot(p.x - b.x, p.z - b.z); if (d < best && Math.abs(p.y - b.y) < 7) { best = d; near = p; } }
+        if (near) {
+          const dy = near.y - b.y; m.inp.yaw = Math.atan2(-(near.x - b.x), -(near.z - b.z)); m.inp.fwd = best > 0.9 ? 1 : 0;
+          if (m.kind === 'skeleton') { const see = this.sees(m, near); m.inp.fwd = !see || best > 9 ? 1 : best < 4 ? -1 : 0; if (see && this.now > m.nextHit) { if (m.nextHit) this.mobShoot(m, near); m.nextHit = this.now + 1500 + Math.random() * 900; } }
+          else if (m.kind === 'boomer') { if (best < 2.8 && Math.abs(dy) < 3 && this.sees(m, near)) { if (!m.fuse) { m.fuse = this.now; this.cast({ t: 'fx', k: 'fuse', x: b.x, y: b.y + 1, z: b.z }); } } else if (best > 5) m.fuse = 0; if (m.fuse) m.inp.fwd = 0; }
+          else if (best < 1.5 && Math.abs(dy) < 1.6 && this.now > m.nextHit) { m.nextHit = this.now + 1100; this.hurt(near, info.dmg, { cause: 'mob', kx: -Math.sin(m.inp.yaw) * 6, kz: -Math.cos(m.inp.yaw) * 6 }); this.cast({ t: 'swing', id: m.id }); }
+        }
+        else if (m.flee && this.now < m.flee) { if (Math.random() < 0.4) m.inp.yaw += (Math.random() - 0.5) * 2.4; m.inp.fwd = 1; }
+        else { m.fuse = 0; if (Math.random() < 0.3) { m.inp.yaw = Math.random() * 6.28; m.inp.fwd = Math.random() < (info.foe ? 0.6 : 0.4) ? 1 : 0; } }
+        // Se para ante el vacío, salta los escalones y nada si cae al agua.
+        const s = Math.sign(m.inp.fwd) || 1, ax = b.x - Math.sin(m.inp.yaw) * 0.9 * s, az = b.z - Math.cos(m.inp.yaw) * 0.9 * s, wet = w.get(Math.floor(b.x), Math.floor(b.y + 0.5), Math.floor(b.z)) === B.WATER;
+        if (m.inp.fwd && b.ground && !wet && (this.settle(ax, b.y + 0.5, az) < b.y - 3 || (!near && w.get(Math.floor(ax), Math.floor(b.y - 0.5), Math.floor(az)) === B.WATER))) { m.inp.fwd = 0; if (!near) m.inp.yaw += 2 + Math.random() * 2; }
+        m.inp.jump = wet || (m.kind === 'slime' ? !!m.inp.fwd : !!m.inp.fwd && w.solid(Math.floor(ax), Math.floor(b.y + 0.2), Math.floor(az)));
         m.yaw = m.inp.yaw;
       }
-      step(this.world, m.b, m.inp, 1 / TICK, m.kind === 'pig' ? 0.35 : 0.55);
-      if (m.b.y < -5) { this.mobs.delete(m.id); this.cast({ t: 'leave', id: m.id }); }
+      if (m.fuse && this.now - m.fuse > 1500) { this.mobs.delete(m.id); this.cast({ t: 'leave', id: m.id }); this.explode(b.x, b.y + 0.5, b.z, 2.8, info.dmg, null); continue; }
+      step(w, b, m.inp, 1 / TICK, m.flee && this.now < m.flee ? 0.62 : info.speed);
+      if (b.y < -5) { this.mobs.delete(m.id); this.cast({ t: 'leave', id: m.id }); }
     }
   }
+  private sees(m: Mob, p: Player) { const x = m.b.x, y = m.b.y + 1.4, z = m.b.z, dx = p.x - x, dy = p.y + 1.4 - y, dz = p.z - z, d = Math.hypot(dx, dy, dz) || 1; return !raycast(this.world, x, y, z, dx / d, dy / d, dz / d, d - 0.3, true); }
 
   // ------------------------------------------------------------ Mensajes del cliente
   handle(p: Player, m: C2S) {
@@ -561,7 +590,7 @@ export abstract class Room {
       case 'npc': { const n = this.map.npcs.find((q) => q.id === m.id); if (n && !p.spec && p.alive && Math.hypot(n.x - p.x, n.y - p.y, n.z - p.z) < 7) this.onNpc(p, n.id); break; }
       case 'inv': this.onInv(p, m); break;
       case 'close': this.closeOpen(p); break;
-      case 'craft': if (p.alive && !p.spec && Number.isInteger(m.i) && this.canCraft && p.acts.take()) { const out = Inv.craft(p.inv, m.i, p.tableOpen || this.nearTable(p)); if (out) { p.invDirty = true; this.snd('craft', p); this.onCraft(p, out); } else this.snd('no', p); } break;
+      case 'craft': if (p.alive && !p.spec && Number.isInteger(m.i) && this.canCraft && p.acts.take()) { const out = RECIPES[m.i] && recipeIn(RECIPES[m.i]!, this.mode) ? Inv.craft(p.inv, m.i, p.tableOpen || this.nearTable(p)) : null; if (out) { p.invDirty = true; this.snd('craft', p); this.onCraft(p, out); } else this.snd('no', p); } break;
       case 'buy': if (p.alive && !p.spec && Number.isInteger(m.i) && p.acts.take()) this.onBuy(p, m.i); break;
       case 'vote': if (Number.isInteger(m.n)) this.onVote(p, m.n); break;
       case 'emote': if (Number.isInteger(m.k) && m.k >= 0 && m.k < 6 && p.alive && !p.spec && p.acts.take(4)) this.cast({ t: 'emote', id: p.id, k: m.k }); break;
@@ -585,6 +614,7 @@ export abstract class Room {
     if (chest && !this.near(p, ...chest.p, 8)) { this.closeOpen(p); p.send({ t: 'shut' }); return; }
     const sp = (s: unknown) => (s === 'c' ? chest?.s ?? null : p.inv), from = sp(m.from), to = sp(m.to), a = m.a ?? -1, b = m.b ?? -1;
     if (!from || this.lockInv) return;
+    if (chest?.f) { if (this.onOven(p, m, chest)) { p.useAt = 0; p.invDirty = true; p.send({ t: 'chest', s: chest.s }); } return; }
     let ok = false;
     if (m.op === 'move' || m.op === 'half') ok = !!to && Inv.move(from, a, to, b, m.op === 'half');
     else if (m.op === 'quick') ok = Inv.quick(from, a, chest ? (from === p.inv ? chest.s : p.inv) : null);
@@ -594,6 +624,14 @@ export abstract class Room {
     if (chest) for (const q of this.players.values()) if (q.open === p.open) q.send({ t: 'chest', s: chest.s });
   }
   lockInv = false;
+  /** Movimientos con un horno abierto: qué cabe en cada hueco lo decide el modo. */
+  onOven(_p: Player, _m: Extract<C2S, { t: 'inv' }>, _c: Chest): boolean { return false; }
+  hungry(p: Player) { return p.hp < 20; }
+  /** Devuelve true si la comida alimenta en vez de curar. */
+  fed(_p: Player, _n: number) { return false; }
+  onHit(_p: Player, _m: Mob): void {}
+  /** ¿Persigue esta criatura al jugador ahora mismo? */
+  hunts(m: Mob) { return MOBS[m.kind]?.foe ?? false; }
 
   // ------------------------------------------------------------ Ganchos de los modos
   spawnFor(p: Player): P4 { const s = this.map.spawns, used = new Set(this.active.filter((q) => q !== p).map((q) => q.d.spawn)); let i = 0; while (i < s.length - 1 && used.has(i)) i++; p.d.spawn = i; return s[i]!; }
@@ -638,6 +676,6 @@ export abstract class Room {
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const distBox = (e: P3, b: { x: number; y: number; z: number }) => Math.hypot(clamp(e[0], b.x - 0.3, b.x + 0.3) - e[0], clamp(e[1], b.y, b.y + HEIGHT) - e[1], clamp(e[2], b.z - 0.3, b.z + 0.3) - e[2]);
 const dropInfo = (d: Drop): DropInfo => ({ id: d.id, item: d.item, n: d.n, x: d.x, y: d.y, z: d.z });
-const mobInfo = (m: Mob): EntInfo => ({ id: m.id, kind: 'mob', mob: m.kind, name: { zombie: 'Zombi', slime: 'Slime', pig: 'Cerdo' }[m.kind] ?? m.kind, x: m.b.x, y: m.b.y, z: m.b.z, yaw: m.yaw });
+const mobInfo = (m: Mob): EntInfo => ({ id: m.id, kind: 'mob', mob: m.kind, name: MOBS[m.kind]?.name ?? m.kind, x: m.b.x, y: m.b.y, z: m.b.z, yaw: m.yaw });
 export const levelOf = (xp: number) => 1 + Math.floor(Math.sqrt(xp / 60));
 export { key };

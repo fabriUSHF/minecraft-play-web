@@ -29,5 +29,5 @@ export function createApp(db: Db): App {
   });
   // Detecta conexiones muertas: sin respuesta en 15 s se cierran y empieza el margen de reconexión.
   const beat = setInterval(() => { for (const ws of wss.clients) { if (!alive.has(ws)) { ws.terminate(); continue; } alive.delete(ws); ws.ping(); } }, 15_000);
-  return { server, hub, acc, async close() { clearInterval(beat); hub.stop(); wss.close(); server.closeAllConnections(); await new Promise((r) => server.close(r)); await db.close(); } };
+  return { server, hub, acc, async close() { clearInterval(beat); await hub.stop(); wss.close(); server.closeAllConnections(); await new Promise((r) => server.close(r)); await db.close(); } };
 }

@@ -77,7 +77,7 @@ export class World {
   spruce(x: number, y: number, z: number, rand: Rng) {
     const h = rand.int(7, 10);
     for (let dy = 2; dy <= h; dy++) {
-      const r = dy === h ? 0 : Math.min(3, Math.ceil((h - dy) / 2.4)) - ((h - dy) % 2 ? 1 : 0);
+      const r = dy === h ? 0 : Math.max(1, Math.min(3, Math.ceil((h - dy) / 2.4)) - ((h - dy) % 2 ? 1 : 0)); // Nunca 0 bajo la punta: el tronco no asoma.
       for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++)
         if (Math.abs(dx) + Math.abs(dz) <= r + 1 && !this.get(x + dx, y + dy, z + dz)) this.set(x + dx, y + dy, z + dz, B.SPRUCE_LEAVES);
     }

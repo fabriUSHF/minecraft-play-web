@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TEAMS } from '../../../shared/modes.ts';
-import type { Look } from '../../../shared/cosmetics.ts';
+import { defaultLook, type Look } from '../../../shared/cosmetics.ts';
 import { itemDef } from '../../../shared/items.ts';
 import { F } from '../../../shared/protocol.ts';
 import { grab, gripped, itemMesh } from './icons.ts';
@@ -34,20 +34,32 @@ function hat(k: string): THREE.Group | null {
 }
 const CAPES: Record<string, [string, string]> = { red: ['#b3312c', '#7a1c1a'], ocean: ['#2a6fb8', '#7fd0e8'], forest: ['#2f6b34', '#9fd66a'], end: ['#1a1228', '#a558ec'], royal: ['#5a2a92', '#f5cf38'] };
 
+type Bit = [w: number, h: number, d: number, x: number, y: number, z: number, c: string];
+/** Animales y monstruos de cajas: cuerpo fijo, cabeza y patas. Medidas en píxeles de piel; miran a −Z. */
+const BEASTS: Record<string, { body: Bit[]; head: [pivot: [number, number, number], bits: Bit[]]; leg: Bit; legs: [number, number, number][] }> = {
+  pig: { body: [[10, 8, 16, 0, 10, 0, '#eda0a0'], [1, 3, 1, 0, 13, 8.5, '#dd8f8f']], head: [[0, 12, -8], [[8, 8, 8, 0, 1, -3, '#f0a8a8'], [4, 3, 1.2, 0, 0, -7.5, '#d98383'], [0.9, 1, 0.3, -1, 0, -8.2, '#8d4a4a'], [0.9, 1, 0.3, 1, 0, -8.2, '#8d4a4a'], [1.6, 1.4, 0.4, -2.9, 2.4, -7.1, '#ffffff'], [1.6, 1.4, 0.4, 2.9, 2.4, -7.1, '#ffffff'], [0.9, 1.4, 0.5, -2.5, 2.4, -7.15, '#2a1a1a'], [0.9, 1.4, 0.5, 2.5, 2.4, -7.15, '#2a1a1a'], [2, 2.6, 1, -4, 4, -3, '#d98383'], [2, 2.6, 1, 4, 4, -3, '#d98383']]], leg: [4, 6, 4, 0, -3, 0, '#dd8f8f'], legs: [[3, 6, -5], [-3, 6, -5], [3, 6, 6], [-3, 6, 6]] },
+  cow: { body: [[12, 10, 18, 0, 17, 0, '#5b3d28'], [12.2, 5, 6, 0, 18, 4, '#efe9df'], [7, 4, 5, 2.7, 20.2, -4, '#efe9df'], [4, 1.6, 6, 0, 11.6, 4, '#e8a9a4']], head: [[0, 20, -9], [[8, 8, 6, 0, 1, -2.5, '#5b3d28'], [4, 8.1, 0.6, 0, 1, -5.5, '#efe9df'], [6, 3.4, 1.2, 0, -1.6, -5.8, '#d9c3b4'], [0.9, 1, 0.3, -1.5, -1.4, -6.5, '#4a3328'], [0.9, 1, 0.3, 1.5, -1.4, -6.5, '#4a3328'], [1.2, 1.4, 0.5, -3, 2, -5.6, '#141014'], [1.2, 1.4, 0.5, 3, 2, -5.6, '#141014'], [1.4, 3, 1.4, -4.6, 5, -2, '#d8d2bf'], [1.4, 3, 1.4, 4.6, 5, -2, '#d8d2bf'], [2.4, 1.6, 1, -5, 2.6, -1.4, '#4a3120'], [2.4, 1.6, 1, 5, 2.6, -1.4, '#4a3120']]], leg: [4, 12, 4, 0, -6, 0, '#4d3321'], legs: [[4, 12, -6], [-4, 12, -6], [4, 12, 7], [-4, 12, 7]] },
+  sheep: { body: [[12, 10, 17, 0, 15, 0, '#f2f0ea'], [10, 1.4, 14, 0, 20.4, 0, '#ffffff']], head: [[0, 18, -8], [[6, 6, 6, 0, 1, -4, '#d8b8a0'], [7.4, 5.4, 5, 0, 2.6, -1.7, '#f2f0ea'], [6.6, 2, 5.4, 0, 4.4, -4, '#ffffff'], [1.3, 1.2, 0.4, -2, 1.6, -7, '#1b1518'], [1.3, 1.2, 0.4, 2, 1.6, -7, '#1b1518'], [2, 1, 0.4, 0, -0.6, -7, '#e29a9a']]], leg: [3.6, 11, 3.6, 0, -5.5, 0, '#c9a890'], legs: [[3, 11, -5], [-3, 11, -5], [3, 11, 6], [-3, 11, 6]] },
+  chicken: { body: [[6, 6, 8, 0, 8, 0, '#f5f2ea'], [1.2, 4.4, 6, 3.5, 8.4, 0, '#dedacd'], [1.2, 4.4, 6, -3.5, 8.4, 0, '#dedacd'], [4, 3, 2, 0, 11, 4.4, '#e4e0d4']], head: [[0, 11, -4], [[4, 6, 3, 0, 2.4, -0.6, '#fbf9f3'], [3, 1.6, 2, 0, 2.4, -3, '#f0a02c'], [1.6, 2, 1, 0, 0.6, -2.4, '#d43a2c'], [1, 1.6, 3, 0, 6, -0.4, '#d43a2c'], [0.5, 1, 1, 2, 3.6, -1.2, '#17120f'], [0.5, 1, 1, -2, 3.6, -1.2, '#17120f']]], leg: [1.2, 5, 1.2, 0, -2.5, 0, '#e09a2a'], legs: [[1.6, 5, 0], [-1.6, 5, 0]] },
+  spider: { body: [[7, 6, 7, 0, 8, 0, '#332a2c'], [11, 9, 12, 0, 9, 9, '#3f3436'], [6, 1, 7, 0, 13.6, 9, '#6b2a2a']], head: [[0, 8, -4], [[8, 7, 8, 0, 0, -3.6, '#3a3032'], [1.6, 1.6, 0.4, -2, 1, -7.7, '#e02a2a'], [1.6, 1.6, 0.4, 2, 1, -7.7, '#e02a2a'], [1, 1, 0.4, -3.2, 2.6, -7.7, '#b01a1a'], [1, 1, 0.4, 3.2, 2.6, -7.7, '#b01a1a'], [1, 2, 1, -1.4, -3.4, -7, '#161112'], [1, 2, 1, 1.4, -3.4, -7, '#161112']]], leg: [14, 1.8, 1.8, 0, 0, 0, '#2a2224'], legs: [[4, 8, -2.4], [-4, 8, -2.4], [4, 8, -0.8], [-4, 8, -0.8], [4, 8, 0.8], [-4, 8, 0.8], [4, 8, 2.4], [-4, 8, 2.4]] },
+  boomer: { body: [[11, 13, 11, 0, 11, 0, '#c8382b'], [11.4, 4, 11.4, 0, 11, 0, '#e9dfc4'], [11.2, 1.2, 11.2, 0, 17.6, 0, '#8d231b'], [1.8, 1.6, 0.5, -2.6, 13.8, -5.7, '#1a1010'], [1.8, 1.6, 0.5, 2.6, 13.8, -5.7, '#1a1010'], [5, 1.4, 0.5, 0, 10.6, -5.9, '#1a1010'], [1.2, 1.4, 0.5, -2.9, 9.6, -5.9, '#1a1010'], [1.2, 1.4, 0.5, 2.9, 9.6, -5.9, '#1a1010']], head: [[0, 18, 0], [[1.2, 3.4, 1.2, 0, 1.6, 0, '#d8cfb4'], [2, 2, 2, 0, 4, 0, '#ffb03a']]], leg: [3.6, 5, 4.4, 0, -2.5, 0, '#4a2320'], legs: [[3.2, 5, -3], [-3.2, 5, -3], [3.2, 5, 3], [-3.2, 5, 3]] },
+};
 /** Personaje articulado con animaciones por código. */
 export class Avatar {
   readonly root = new THREE.Group(); readonly mob?: string;
   private body = new THREE.Group(); private head = new THREE.Group(); private armR = new THREE.Group(); private armL = new THREE.Group(); private legR = new THREE.Group(); private legL = new THREE.Group(); private torso!: THREE.Mesh;
   private mat = new THREE.MeshLambertMaterial({ transparent: true, alphaTest: 0.5 }); private deco: THREE.Object3D[] = []; private capeM: THREE.Object3D | null = null; private armorM: THREE.Mesh[] = [];
   private held: THREE.Object3D | null = null; private heldId = -1; private hand = new THREE.Group(); private slime: THREE.Mesh | null = null;
+  private legs: THREE.Group[] = []; private skins: THREE.MeshLambertMaterial[] = []; private beast = false;
   private phase = 0; private amp = 0; private swingT = 1; private hurtT = 0; private bodyYaw = 0; private emoteK = -1; private emoteT = 0; private deadT = -1; private sneakA = 0;
   constructor(look: Look, mob?: string) {
     this.mob = mob; this.root.add(this.body);
     if (mob === 'slime') { this.slime = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.8, 0.9), new THREE.MeshLambertMaterial({ color: '#6cc24f', transparent: true, opacity: 0.8 })); this.slime.position.y = 0.4; this.slime.castShadow = true; for (const x of [-0.2, 0.2]) { const e = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.05), lambert('#1f3d16')); e.position.set(x, 0.1, -0.45); this.slime.add(e); } this.body.add(this.slime); return; }
-    if (mob === 'pig') { const P = '#eda0a0'; const b = (w: number, h: number, d: number, x: number, y: number, z: number, c = P) => { const m = box(w, h, d, c, x, y, z); this.body.add(m); return m; }; b(10, 8, 16, 0, 10, 0); b(8, 8, 8, 0, 13, -11); b(4, 3, 1.2, 0, 12, -15.5, '#d98383'); b(1, 1.4, 0.4, -2.6, 14.5, -15.1, '#2a1a1a'); b(1, 1.4, 0.4, 2.6, 14.5, -15.1, '#2a1a1a'); for (const [g, x, z] of [[this.legL, -3, -5], [this.legR, 3, -5], [this.armL, 3, 6], [this.armR, -3, 6]] as const) { g.position.set(x * U, 6 * U, z * U); g.add(box(4, 6, 4, '#dd8f8f', 0, -3, 0)); this.body.add(g); } return; }
+    const z = mob ? BEASTS[mob] : undefined;
+    if (z) { const put = (g: THREE.Object3D, l: Bit[]) => { for (const [w, h, d, x, y, q, c] of l) { const m = box(w, h, d, c, x, y, q); g.add(m); this.skins.push(m.material as THREE.MeshLambertMaterial); } }; put(this.body, z.body); this.head.position.set(...(z.head[0].map((v) => v * U) as [number, number, number])); put(this.head, z.head[1]); this.body.add(this.head); z.legs.forEach((p, i) => { const g = new THREE.Group(); g.position.set(p[0] * U, p[1] * U, p[2] * U); if (mob === 'spider') { const s = Math.sign(p[0]), k = new THREE.Group(); put(k, [[z.leg[0], z.leg[1], z.leg[2], s * 7, 0, 0, z.leg[6]]]); k.rotation.z = -s * 0.55; g.add(k); g.rotation.y = -s * (Math.floor(i / 2) - 1.5) * 0.42; g.userData.y = g.rotation.y; } else put(g, [z.leg]); this.body.add(g); this.legs.push(g); }); this.beast = true; return; }
     const part = (g: THREE.Group, p: Part, x: number, y: number, cy: number) => { const m = new THREE.Mesh(geos[p], this.mat); m.position.y = cy * U; m.castShadow = true; g.add(m); g.position.set(x * U, y * U, 0); this.body.add(g); return m; };
     part(this.head, 'head', 0, 24, 4); const t = new THREE.Group(); this.torso = part(t, 'body', 0, 12, 6); part(this.armR, 'arm', 6, 22, -4); part(this.armL, 'arm', -6, 22, -4); part(this.legR, 'leg', 2, 12, -6); part(this.legL, 'leg', -2, 12, -6);
-    this.hand.position.set(0, -9 * U, -1 * U); this.armR.add(this.hand); this.setLook(look);
+    this.hand.position.set(0, -9 * U, -1 * U); this.armR.add(this.hand); this.setLook(mob === 'skeleton' ? { ...defaultLook(), skin: 'skeleton' } : look);
   }
   setLook(look: Look) {
     const t = new THREE.CanvasTexture(paintSkin(look, this.mob)); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; this.mat.map?.dispose(); this.mat.map = t; this.mat.needsUpdate = true;
@@ -84,12 +96,17 @@ export class Avatar {
 
   /** @param speed velocidad horizontal en m/s */
   update(dt: number, yaw: number, pitch: number, speed: number, flags: number) {
-    if (this.hurtT > 0) { this.hurtT -= dt; const k = this.hurtT > 0 ? 0.55 : 0; this.mat.emissive.setRGB(k, 0, 0); if (this.slime) (this.slime.material as THREE.MeshLambertMaterial).emissive.setRGB(k, 0, 0); }
+    if (this.hurtT > 0) { this.hurtT -= dt; const k = this.hurtT > 0 ? 0.55 : 0; this.mat.emissive.setRGB(k, 0, 0); for (const m of this.skins) m.emissive.setRGB(k, 0, 0); if (this.slime) (this.slime.material as THREE.MeshLambertMaterial).emissive.setRGB(k, 0, 0); }
     if (this.deadT >= 0) { this.deadT += dt; this.body.rotation.z = Math.min(1, this.deadT * 3) * Math.PI / 2; if (this.deadT > 1) this.root.visible = false; return; }
     this.amp += (Math.min(1, speed / 4.5) - this.amp) * Math.min(1, dt * 10); this.phase += dt * Math.min(speed, 7) * 2.3;
     const w = Math.sin(this.phase) * this.amp, air = !(flags & F.GROUND);
     if (this.slime) { this.root.rotation.y = yaw; const q = air ? 1.15 : 1 - this.amp * 0.12; this.slime.scale.set(1 / Math.sqrt(q), q, 1 / Math.sqrt(q)); this.slime.position.y = 0.4 * q; return; }
-    if (this.mob === 'pig') { this.root.rotation.y = yaw; this.legR.rotation.x = this.armL.rotation.x = w * 0.7; this.legL.rotation.x = this.armR.rotation.x = -w * 0.7; return; }
+    if (this.beast) {
+      this.root.rotation.y = yaw; const sp = this.mob === 'spider'; this.legs.forEach((g, i) => { const k = (i + (i >> 1)) % 2 ? 1 : -1; if (sp) { g.rotation.y = g.userData.y + w * 0.5 * k; g.rotation.z = Math.abs(Math.cos(this.phase + i)) * this.amp * 0.2 * (i % 2 ? -1 : 1); } else g.rotation.x = w * 0.75 * k; });
+      if (this.mob === 'chicken' && air) this.body.position.y = Math.abs(Math.sin(performance.now() / 60)) * 0.04; else if (!sp && this.mob !== 'boomer') { const n = performance.now() / 1000 + this.root.id; this.head.rotation.x = this.amp < 0.1 && Math.sin(n * 0.35) > 0.55 ? -0.7 : 0; this.head.rotation.y = Math.sin(n * 0.6) * 0.25 * (1 - this.amp); }
+      if (this.mob === 'boomer') { const on = !!(flags & F.USING), q = on ? 1 + Math.sin(performance.now() / 45) * 0.06 + 0.06 : 1; this.body.scale.setScalar(q); if (this.hurtT <= 0) { const f = on && Math.floor(performance.now() / 110) % 2 ? 0.6 : 0; for (const m of this.skins) m.emissive.setScalar(f); } }
+      if (this.swingT < 1) { this.swingT += dt * 4; this.head.rotation.x = -Math.sin(Math.min(1, this.swingT) * Math.PI) * 0.6; } return;
+    }
     // El torso sigue a la cabeza con retraso, como al girar el cuello.
     let d = yaw - this.bodyYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); const lim = 0.75; if (speed > 0.5) this.bodyYaw += d * Math.min(1, dt * 9); else if (Math.abs(d) > lim) this.bodyYaw += d - Math.sign(d) * lim;
     d = Math.atan2(Math.sin(yaw - this.bodyYaw), Math.cos(yaw - this.bodyYaw)); this.root.rotation.y = this.bodyYaw; this.head.rotation.set(pitch, d, 0, 'YXZ');
@@ -108,6 +125,9 @@ export class Avatar {
     if (this.held && itemDef(this.heldId)?.kind === 'bow') this.hand.rotation.x = flags & F.USING ? -Math.PI / 2 : -0.5; else this.hand.rotation.x = 0;
     this.armR.rotation.set(rx, ry, rz, 'YXZ'); this.armL.rotation.set(lx, 0, lz, 'YXZ'); if (this.capeM) this.capeM.rotation.x = -0.1 - Math.min(1.1, speed * 0.14) - s * 0.3 - this.sitA * 0.5 + Math.sin(this.phase * 0.8) * 0.05 * this.amp;
   }
+  /** Oscurece la figura según la luz del sitio en el que está. */
+  shade(k: number) { if (Math.abs(k - this.lit) < 0.02) return; this.lit += (k - this.lit) * 0.25; this.mat.color.setScalar(this.lit); for (const m of this.skins) { m.userData.c ??= m.color.clone(); m.color.copy(m.userData.c).multiplyScalar(this.lit); } if (this.slime) (this.slime.material as THREE.MeshLambertMaterial).color.setScalar(this.lit); }
+  private lit = 1;
   dispose() { this.root.removeFromParent(); this.mat.map?.dispose(); this.mat.dispose(); }
 }
 

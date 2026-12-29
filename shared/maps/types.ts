@@ -10,6 +10,8 @@ export interface GameMap {
   labels: Label[]; npcs: NpcInfo[]; chests: ChestSpot[];
   /** Punto desde el que miran espectadores y capturas: posición + yaw + pitch. */
   view: [number, number, number, number, number];
+  /** Mundo recuperado de una partida guardada: los muebles ya miran a donde los puso su dueño. */
+  kept?: boolean;
 }
 /** Yaw para mirar desde (x,z) hacia (tx,tz). */
 export const face = (x: number, z: number, tx: number, tz: number) => Math.atan2(-(tx - x), -(tz - z));

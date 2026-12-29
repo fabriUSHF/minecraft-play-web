@@ -21,7 +21,7 @@ export type C2S =
   | { t: 'npc'; id: string }
   | { t: 'inv'; op: 'move' | 'quick' | 'drop' | 'creative' | 'half'; from?: InvSpace; a?: number; to?: InvSpace; b?: number; all?: boolean; item?: number }
   | { t: 'close' } | { t: 'craft'; i: number } | { t: 'buy'; i: number } | { t: 'vote'; n: number }
-  | { t: 'emote'; k: number } | { t: 'spec'; d: number }
+  | { t: 'emote'; k: number } | { t: 'spec'; d: number } | { t: 'pause'; on: boolean }
   | { t: 'friend'; op: 'add' | 'accept' | 'decline' | 'remove'; name: string }
   | { t: 'party'; op: 'invite' | 'accept' | 'leave' | 'kick'; name?: string }
   | { t: 'invite'; name: string }
@@ -35,7 +35,7 @@ export interface EntInfo {
 }
 export interface Label { x: number; y: number; z: number; text: string; color?: string; size?: number; id?: string }
 export interface NpcInfo { id: string; name: string; sub?: string; x: number; y: number; z: number; yaw: number; look: Look }
-export interface Env { sky: 'day' | 'sunset' | 'night' | 'end'; fog: number; ambient?: number; music?: string }
+export interface Env { sky: 'day' | 'sunset' | 'night' | 'end'; fog: number; ambient?: number; music?: string; /** Altura del mar que rodea el mapa hasta el horizonte. */ sea?: number; /** El cielo sigue la hora que manda el servidor. */ cycle?: boolean }
 export interface RoomInfo {
   id: string; code: string; mode: ModeId; priv: boolean; variant?: string; host: string; state: RoomState;
   size: [number, number, number]; env: Env; you: number; spawn: [number, number, number, number];
@@ -49,6 +49,8 @@ export interface ResultRow { name: string; place: number; score: string; coins: 
 export interface FriendRow { name: string; online: boolean; where?: string; look: Look }
 export interface Me {
   id: number; name: string; coins: number; xp: number; look: Look; owned: string[]; created: string;
+  /** Día por el que va su mundo de Supervivencia; 0 si no tiene. */
+  solo: number;
 }
 export interface Sidebar { title: string; lines: string[] }
 
@@ -65,7 +67,10 @@ export type S2C =
   | { t: 'vel'; x: number; y: number; z: number }
   | { t: 'inv'; s: Slot[]; armor: number }
   | { t: 'slot'; n: number }
-  | { t: 'hp'; hp: number; abs: number; hurt?: boolean }
+  | { t: 'hp'; hp: number; abs: number; hurt?: boolean; food?: number; air?: number }
+  /** Hora del día (0 amanece, 0,5 anochece) y segundos que dura un día. */
+  | { t: 'time'; v: number; len: number; day: number } | { t: 'dream' }
+  | { t: 'furnace'; burn: number; cook: number }
   | { t: 'caps'; fly: boolean; build: boolean; pvp: boolean; creative: boolean; djump: number }
   | { t: 'spectate'; on: boolean; follow?: number }
   | { t: 'title'; a: string; b?: string; ms?: number; c?: string }
@@ -78,7 +83,7 @@ export type S2C =
   | { t: 'shot'; id: number; k: string; x: number; y: number; z: number; vx: number; vy: number; vz: number; by: number }
   | { t: 'unshot'; id: number }
   | { t: 'drop'; d: DropInfo } | { t: 'undrop'; id: number; by?: number }
-  | { t: 'open'; k: 'chest' | 'shop' | 'craft' | 'menu'; title: string; s?: Slot[]; shop?: ShopRow[]; mode?: string }
+  | { t: 'open'; k: 'chest' | 'shop' | 'craft' | 'menu' | 'furnace'; title: string; s?: Slot[]; shop?: ShopRow[]; mode?: string }
   | { t: 'chest'; s: Slot[] } | { t: 'shut' }
   | { t: 'labels'; l: Label[] }
   | { t: 'zone'; x: number; z: number; r: number } 

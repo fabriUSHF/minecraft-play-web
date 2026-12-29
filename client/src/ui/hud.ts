@@ -14,12 +14,12 @@ const CH: Record<Ch | 'sys', [string, string]> = { global: ['Global', '#fff1d0']
 
 /** Todo lo que se ve encima del mundo mientras se juega. */
 export class Hud {
-  readonly el = h('div#hud'); private g: Game; private bar = h('div.hotbar'); private hearts = h('div.hearts'); private nameEl = h('div.itemname'); private act = h('div.actionbar', { role: 'status' }); private titleEl = h('div.title'); private timerEl = h('div.timer'); private side = h('aside.side'); private toasts = h('div.toasts', { role: 'status', 'aria-live': 'polite' }); private roomEl = h('div.roomtag'); private tab = h('div.tablist'); private hurt = h('div.hurt'); private hint = h('div.clickhint', null, h('b', null, 'Haz clic para jugar'), h('span', null, 'Esc abre el menú')); private vote = h('div.vote'); private emo = h('div.emobar'); private stat = h('div.netstat'); private keys = h('div.keys'); private cross = h('div.cross');
+  readonly el = h('div#hud'); private g: Game; private bar = h('div.hotbar'); private hearts = h('div.hearts'); private foodEl = h('div.hearts.food'); private airEl = h('div.hearts.air'); private dream = h('div.dream'); private lastFood = -1; private nameEl = h('div.itemname'); private act = h('div.actionbar', { role: 'status' }); private titleEl = h('div.title'); private timerEl = h('div.timer'); private side = h('aside.side'); private toasts = h('div.toasts', { role: 'status', 'aria-live': 'polite' }); private roomEl = h('div.roomtag'); private tab = h('div.tablist'); private hurt = h('div.hurt'); private hint = h('div.clickhint', null, h('b', null, 'Haz clic para jugar'), h('span', null, 'Esc abre el menú')); private vote = h('div.vote'); private emo = h('div.emobar'); private stat = h('div.netstat'); private keys = h('div.keys'); private cross = h('div.cross');
   readonly chat = h('section.chat'); private log = h('div.log', { role: 'log' }); private input = h('input', { type: 'text', maxLength: 200, autocomplete: 'off', spellcheck: false, 'aria-label': 'Mensaje' }) as HTMLInputElement; private chLabel = btn('Global', () => this.cycle(), 'ch') as HTMLElement; private form = h('form.say'); chatOpen = false; private ch: Ch = 'global'; private pm = ''; private hist: string[] = []; private histAt = -1;
   players = new Map<number, EntInfo>(); online = 0; private timers: { nm?: number; act?: number; ti?: number } = {}; private tEnd = 0; private tLabel = ''; private tUp = 0; private voting = false; emoting = false; private fps = 60; private shown = ''; private count = 0; inParty = false; onChat: (open: boolean) => void = () => {}; onOpen: (k: 'modes' | 'share') => void = () => {}; private lastTick = 0;
   constructor(g: Game) {
     this.g = g; this.el.id = 'hud'; this.form.append(this.chLabel, this.input, h('button.send', { type: 'submit' }, 'Enviar')); this.chat.append(this.log, this.form);
-    this.el.append(this.hurt, this.cross, this.roomEl, this.timerEl, this.side, this.titleEl, this.act, this.chat, h('div.dock', null, this.nameEl, this.hearts, this.bar), this.emo, this.vote, this.toasts, this.tab, this.keys, this.stat, this.hint);
+    this.el.append(this.hurt, this.cross, this.roomEl, this.timerEl, this.side, this.titleEl, this.act, this.chat, h('div.dock', null, this.nameEl, this.airEl, h('div.vitals', null, this.hearts, this.foodEl), this.bar), this.emo, this.vote, this.toasts, this.tab, this.keys, this.stat, this.hint, this.dream);
     this.form.addEventListener('submit', (e) => { e.preventDefault(); this.submit(); }); this.input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') this.closeChat(); else if (e.key === 'Tab') { e.preventDefault(); this.cycle(); } else if (e.key === 'ArrowUp' && this.hist.length) { e.preventDefault(); this.histAt = Math.min(this.hist.length - 1, this.histAt + 1); this.input.value = this.hist[this.histAt]!; } });
     fill(this.emo, EMOTES.map((n, i) => h('div', null, h('kbd', null, i + 1), n)));
   }
@@ -32,12 +32,13 @@ export class Hud {
     switch (m.t) {
       case 'hello': this.online = m.online; break;
       case 'online': this.online = m.n; this.roomTag(); break;
-      case 'room': this.players = new Map(m.r.ents.map((e) => [e.id, { ...e }])); this.side.classList.remove('on'); this.timerEl.classList.remove('on'); this.tEnd = this.tUp = 0; this.titleEl.classList.remove('on'); this.voting = false; this.vote.classList.remove('on'); this.act.classList.remove('on'); this.count = 0; if (this.ch !== 'party' && this.ch !== 'pm') this.setCh(m.r.mode === 'lobby' ? 'global' : 'room'); this.roomTag(); this.drawKeys(); this.drawBar(); break;
+      case 'room': this.players = new Map(m.r.ents.map((e) => [e.id, { ...e }])); this.side.classList.remove('on'); this.timerEl.classList.remove('on'); this.tEnd = this.tUp = 0; this.titleEl.classList.remove('on'); this.voting = false; this.vote.classList.remove('on'); this.act.classList.remove('on'); this.count = 0; this.lastFood = -1; this.el.classList.remove('hunger'); if (this.ch !== 'party' && this.ch !== 'pm') this.setCh(m.r.mode === 'lobby' || m.r.mode === 'solo' ? 'global' : 'room'); this.roomTag(); this.drawKeys(); this.drawBar(); break;
       case 'join': this.players.set(m.e.id, { ...m.e }); this.roomTag(); break;
       case 'leave': this.players.delete(m.id); this.roomTag(); break;
       case 'ent': { const e = this.players.get(m.id); if (e) { Object.assign(e, m.p); this.roomTag(); } break; }
       case 'state': this.count = m.state === 'countdown' ? performance.now() + (m.left ?? 0) * 1000 : 0; this.roomTag(); this.drawKeys(); break;
-      case 'hp': this.drawHearts(m.hp, m.abs); if (m.hurt) { this.hurt.classList.remove('go'); void this.hurt.offsetWidth; this.hurt.classList.add('go'); } break;
+      case 'dream': this.dream.classList.remove('go'); void this.dream.offsetWidth; this.dream.classList.add('go'); break;
+      case 'hp': this.drawHearts(m.hp, m.abs); this.drawFood(m.food ?? -1, m.air ?? 10); if (m.hurt) { this.hurt.classList.remove('go'); void this.hurt.offsetWidth; this.hurt.classList.add('go'); } break;
       case 'inv': this.drawBar(); break;
       case 'slot': this.drawBar(); this.showName(); break;
       case 'caps': this.drawKeys(); this.el.classList.toggle('pvp', m.pvp); break;
@@ -57,9 +58,14 @@ export class Hud {
 
   // ------------------------------------------------------------ Piezas
   private drawHearts(hp: number, abs: number) { const l: HTMLElement[] = [], add = (k: string, half: boolean) => { const e = h('span.heart' + (half ? '.half' : ''), null, img(pix('empty')), k !== 'empty' && img(pix(k), 'px top')); l.push(e); }; for (let i = 0; i < 10; i++) add(hp > i * 2 ? 'heart' : 'empty', hp > i * 2 && hp < i * 2 + 1.5); for (let i = 0; i < abs / 2; i++) add('gold', abs < i * 2 + 1.5); fill(this.hearts, l); this.hearts.classList.toggle('low', hp > 0 && hp <= 6); }
+  /** Muslos y burbujas: solo en los modos con hambre. */
+  private drawFood(food: number, air: number) {
+    this.el.classList.toggle('hunger', food >= 0); if (food < 0) return; const row = (el: HTMLElement, n: number, full: string, none: string | null) => { const l: HTMLElement[] = []; for (let i = 9; i >= 0; i--) { const v = n - i * 2, e = h('span.heart' + (v === 1 ? '.half' : ''), null, none && img(pix(none)), v > 0 && img(pix(full), 'px top')); l.push(e); } fill(el, l); };
+    if (food !== this.lastFood) { row(this.foodEl, food, 'meat', 'nomeat'); this.foodEl.classList.toggle('low', food <= 4); this.lastFood = food; } this.airEl.classList.toggle('on', air < 10); if (air < 10) row(this.airEl, Math.ceil(air * 2), 'bubble', null);
+  }
   drawBar() {
     const s = this.g.inv.slice(0, 9); fill(this.bar, s.map((q, i) => { const d = q ? itemDef(q[0]) : null; return h('div.slot' + (i === this.g.slot ? '.on' : ''), null, h('i', null, i + 1), q && h('img.px', { src: itemIcon(q[0]), alt: d?.name ?? '', draggable: false }), q && q[1] > 1 && h('b', null, q[1])); }), touch.on && this.mode !== 'lobby' && this.mode !== 'parkour' && h('div.slot.bagb', { role: 'button', 'aria-label': 'Mochila' }, img(pix('bag'))));
-    const a = itemDef(this.g.armor); this.hearts.dataset.armor = a ? a.name : ''; this.el.classList.toggle('noinv', this.g.spec || !this.g.inv.some(Boolean)); this.el.classList.toggle('peace', !this.g.caps.pvp && this.g.hp >= 20);
+    const a = itemDef(this.g.armor); this.hearts.dataset.armor = a ? a.name : ''; this.el.classList.toggle('noinv', this.g.spec || (!this.g.inv.some(Boolean) && this.g.food < 0)); this.el.classList.toggle('peace', !this.g.caps.pvp && this.g.hp >= 20 && this.g.food < 0);
   }
   private showName() { const d = itemDef(this.g.held); if (!d) { this.nameEl.classList.remove('on'); return; } this.nameEl.textContent = d.name; this.nameEl.classList.add('on'); clearTimeout(this.timers.nm); this.timers.nm = window.setTimeout(() => this.nameEl.classList.remove('on'), 1500); }
   action(t: string) { this.act.textContent = t; this.act.classList.add('on'); clearTimeout(this.timers.act); this.timers.act = window.setTimeout(() => this.act.classList.remove('on'), 2600); }
@@ -71,14 +77,14 @@ export class Hud {
   /** Tecla Y: acepta la invitación más reciente sin soltar el ratón. */
   accept(): boolean { const l = [...this.toasts.querySelectorAll<HTMLElement>('[data-act]')], e = l[l.length - 1]; if (!e) return false; (e as unknown as { go: () => void }).go(); sfx('click'); return true; }
   private roomTag() {
-    const r = this.g.room; if (!r) return; const act = [...this.players.values()].filter((e) => e.kind === 'player' && !e.spec).length, m = modeInfo(r.mode), st = this.g.state;
+    const r = this.g.room; if (!r) return; if (r.mode === 'solo') { fill(this.roomEl); return; } const act = [...this.players.values()].filter((e) => e.kind === 'player' && !e.spec).length, m = modeInfo(r.mode), st = this.g.state;
     if (!m) { fill(this.roomEl, h('p.where', null, 'Plaza central'), h('p', null, `${act} aquí, ${this.online} en línea`), touch.on && btn('Minijuegos', () => this.onOpen('modes'), 'mini go')); return; }
     const wait = st === 'waiting' || st === 'countdown', host = r.host === this.g.me?.name;
     if (!wait) { fill(this.roomEl); return; }
     fill(this.roomEl, h('p.where', { style: `color:${m.accent}` }, m.name, r.variant && m.variants ? ` ${m.variants.find((v) => v.id === r.variant)?.name.toLowerCase() ?? ''}` : ''), h('p', null, h('b', null, `${act}/${r.max}`), ' jugadores', act < r.min ? ` (hacen falta ${r.min})` : ''), h('p.code', null, 'Código ', h('b', null, r.code), !touch.on && [h('kbd', null, 'I'), ' copiar enlace']), touch.on && h('div.rowb', null, btn('Invitar', () => this.onOpen('share'), 'mini'), host && btn(act < r.min ? 'Practicar' : 'Empezar', () => this.g.send({ t: 'start' }), 'mini go')), !touch.on && host && h('p', null, h('kbd', null, 'L'), act < r.min ? ' practicar sin premio' : ' empezar ya'), h('ol', null, m.how.map((q) => h('li', null, q))));
   }
   private drawKeys() {
-    const g = this.g, lobby = this.mode === 'lobby', k: [string, string][] = []; if (g.spec) k.push(['Espacio / Mayús', 'subir y bajar']); if (lobby) k.push(['M', 'minijuegos'], ['P', 'personaje'], ['N', 'amigos']); if (g.caps.build || this.mode === 'survival' || this.mode === 'skywars') k.push(['E', g.caps.creative ? 'bloques' : 'mochila']); if (g.caps.fly && !g.spec) k.push(['Espacio ×2', 'volar']); if (g.caps.djump > 0) k.push(['Espacio en el aire', `salto extra (${g.caps.djump})`]); k.push(['T', 'chat'], ['G', 'gestos'], ['Tab', 'jugadores']); fill(this.keys, k.map(([a, b]) => h('span', null, h('kbd', null, a), b)));
+    const g = this.g, lobby = this.mode === 'lobby', k: [string, string][] = []; if (g.spec) k.push(['Espacio / Mayús', 'subir y bajar']); if (lobby) k.push(['M', 'minijuegos'], ['P', 'personaje'], ['N', 'amigos']); if (g.caps.build || this.mode === 'survival' || this.mode === 'skywars') k.push(['E', g.caps.creative ? 'bloques' : 'mochila']); if (this.mode === 'solo') k.push(['Clic der.', 'usar'], ['Ctrl', 'correr']); if (g.caps.fly && !g.spec) k.push(['Espacio ×2', 'volar']); if (g.caps.djump > 0) k.push(['Espacio en el aire', `salto extra (${g.caps.djump})`]); k.push(['T', 'chat'], ['G', 'gestos']); if (this.mode !== 'solo') k.push(['Tab', 'jugadores']); else k.push(['Esc', 'pausa']); fill(this.keys, k.map(([a, b]) => h('span', null, h('kbd', null, a), b)));
   }
   showTab(on: boolean) {
     this.tab.classList.toggle('on', on); if (!on) return; const l = [...this.players.values()].filter((e) => e.kind === 'player').sort((a, b) => Number(!!a.spec) - Number(!!b.spec) || (a.team ?? -1) - (b.team ?? -1) || a.name.localeCompare(b.name));
@@ -94,7 +100,7 @@ export class Hud {
     this.log.append(e); while (this.log.children.length > 90) this.log.firstChild!.remove(); this.log.scrollTop = 1e6; setTimeout(() => e.classList.add('old'), 9000); if (m.ch === 'pm' && !mine) { sfx('msg'); if (!this.pm) this.pm = m.from!; } else if (m.ch !== 'sys' && !mine) sfx('msg', undefined, 0, 0.2);
   }
   private setCh(c: Ch) { this.ch = c; this.chLabel.textContent = c === 'pm' ? `A ${this.pm}` : CH[c][0]; (this.chLabel as HTMLElement).style.color = CH[c][1]; }
-  private cycle() { const l: Ch[] = this.mode === 'lobby' ? ['global'] : ['room', 'global']; if (this.inParty) l.push('party'); if (this.pm) l.push('pm'); this.setCh(l[(l.indexOf(this.ch) + 1) % l.length]!); this.input.focus(); }
+  private cycle() { const l: Ch[] = this.mode === 'lobby' || this.mode === 'solo' ? ['global'] : ['room', 'global']; if (this.inParty) l.push('party'); if (this.pm) l.push('pm'); this.setCh(l[(l.indexOf(this.ch) + 1) % l.length]!); this.input.focus(); }
   openChat(text = '', to?: string) { if (to) { this.pm = to; this.setCh('pm'); } this.chatOpen = true; this.el.classList.add('chatting'); this.input.value = text; this.histAt = -1; this.onChat(true); this.input.focus(); this.input.placeholder = touch.on ? 'Escribe un mensaje' : 'Tab cambia de canal, /w nombre mensaje'; this.log.scrollTop = 1e6; }
   closeChat() { if (!this.chatOpen) return; this.chatOpen = false; this.el.classList.remove('chatting'); this.input.blur(); this.onChat(false); }
   private submit() {

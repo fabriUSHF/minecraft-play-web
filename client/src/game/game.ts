@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { B, BASE, BLOCKS, toward } from '../../../shared/blocks.ts';
+import { B, BASE, BLOCKS, isBed, toward } from '../../../shared/blocks.ts';
 import { I, digTime, isPlaceable, itemDef, type Slot } from '../../../shared/items.ts';
 import { EYE, EYE_SNEAK, HEIGHT, WIDTH, bodyCollides, lookDir, newBody, step } from '../../../shared/physics.ts';
+import { MOBS } from '../../../shared/mobs.ts';
 import { F, type C2S, type EntInfo, type Me, type NpcInfo, type RoomInfo, type RoomState, type S2C, type Snap } from '../../../shared/protocol.ts';
 import { World, raycast, rayBox, type Hit } from '../../../shared/world.ts';
 import { defaultLook } from '../../../shared/cosmetics.ts';
@@ -22,7 +23,7 @@ export interface Target { hit: Hit | null; ent: Ent | null }
 export class Game {
   readonly view: View; readonly net: Net; readonly ctl: Controls; readonly on: (m: S2C) => void; onLoaded: () => void = () => {}; onStatus: (s: 'open' | 'lost' | 'closed', why?: string) => void = () => {}; onUse: (e: Ent) => boolean = () => false;
   me: Me | null = null; room: RoomInfo | null = null; world: World | null = null; state: RoomState = 'open'; ents = new Map<number, Ent>(); npcs: Ent[] = [];
-  b = newBody(); inv: Slot[] = Array(36).fill(null); armor = 0; slot = 0; hp = 20; caps = { fly: false, build: false, pvp: false, creative: false, djump: 0 }; spec = false; self: Avatar | null = null;
+  b = newBody(); inv: Slot[] = Array(36).fill(null); armor = 0; slot = 0; hp = 20; food = -1; private clock = { v: 0, len: 720, at: 0 }; caps = { fly: false, build: false, pvp: false, creative: false, djump: 0 }; spec = false; self: Avatar | null = null;
   private hop = false; /** La cámara se ha girado sola para enseñar un gesto. */ private selfie = false; private low = 0; persp = 0; target: Target = { hit: null, ent: null }; loading = true;
   private seq = 0; private acc = 0; private sent = 0; private lastSent = ''; private off: number | null = null; private using = false; private useT = 0; private dig: { x: number; y: number; z: number; t: number; need: number; hitT: number } | null = null; private digCool = 0; private placeCool = 0; private walked = 0; private bob = 0; private bobA = 0; private eye = EYE; private yOff = 0; private wasGround = true; private fallV = 0; private swingT = 1; private shake = 0; private runT = 0;
   private hand = new THREE.Group(); private handItem: THREE.Object3D | null = null; private handId = -1; private arm: THREE.Mesh; private trailT = 0; private pingT = 0; private inwardT = 0;
@@ -32,6 +33,8 @@ export class Game {
     this.on = on; this.view = new View(canvas); this.ctl = new Controls(canvas, this); this.net = new Net({ msg: (m) => this.msg(m), snap: (t, l) => this.snap(t, l), world: (d) => this.setWorld(d), status: (s, w) => this.onStatus(s, w) });
     this.arm = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.52, 0.13), new THREE.MeshLambertMaterial()); this.view.handScene.add(this.hand); this.hand.add(this.arm);
   }
+  /** Hora del mundo entre 0 y 1, avanzada desde el último aviso del servidor. */
+  get time() { const k = this.clock; return (k.v + (performance.now() - k.at) / 1000 / k.len) % 1; }
   get held() { return this.inv[this.slot]?.[0] ?? 0; }
   get alive() { return this.hp > 0 && !this.spec; }
   send(m: C2S) { this.net.send(m); }
@@ -50,7 +53,8 @@ export class Game {
       case 'tp': { this.seq = m.seq; const far = Math.hypot(m.x - this.b.x, m.y - this.b.y, m.z - this.b.z) > 3; Object.assign(this.b, { x: m.x, y: m.y, z: m.z, vx: 0, vy: 0, vz: 0 }); if (m.yaw !== undefined) this.ctl.yaw = m.yaw; if (m.pitch !== undefined) this.ctl.pitch = m.pitch; this.prev = { x: m.x, y: m.y, z: m.z }; this.acc = 0; if (far) { this.dig = null; this.yOff = 0; } this.fallV = 0; this.lastSent = ''; break; }
       case 'vel': this.b.vx = m.x; this.b.vy = m.y; this.b.vz = m.z; this.b.ground = false; break;
       case 'inv': this.inv = m.s; this.armor = m.armor; this.self?.setArmor(m.armor); break;
-      case 'hp': if (m.hurt) { this.shake = 0.3; sfx('hurt'); this.self?.hurt(); } this.hp = m.hp; break;
+      case 'hp': if (m.hurt) { this.shake = 0.3; sfx('hurt'); this.self?.hurt(); } this.hp = m.hp; this.food = m.food ?? -1; break;
+      case 'time': this.clock = { v: m.v, len: m.len, at: performance.now() }; break;
       case 'caps': this.caps = m; if (!m.fly) this.b.fly = false; if (m.creative) this.b.fly = false; break;
       case 'spectate': this.spec = m.on; if (m.on) this.b.fly = true; else { this.b.fly = false; this.self?.revive(); } break;
       case 'swing': { const e = this.ents.get(m.id); if (e) { e.av.swing(); } break; }
@@ -70,7 +74,7 @@ export class Game {
     this.on(m);
   }
   private enter(r: RoomInfo) {
-    this.loading = true; this.room = r; this.state = r.state; this.world = null; for (const id of [...this.ents.keys()]) this.drop(id); for (const n of this.npcs) this.free(n); this.npcs = []; this.view.unload(); this.off = null; this.spec = false; this.dig = null; this.using = false; this.hp = 20; this.inv = Array(36).fill(null); this.slot = 0; this.b.fly = false;
+    this.loading = true; this.room = r; this.state = r.state; this.world = null; for (const id of [...this.ents.keys()]) this.drop(id); for (const n of this.npcs) this.free(n); this.npcs = []; this.view.unload(); this.off = null; this.spec = false; this.dig = null; this.using = false; this.hp = 20; this.food = -1; this.inv = Array(36).fill(null); this.slot = 0; this.b.fly = false;
     this.self?.dispose(); const mine = r.ents.find((e) => e.id === r.you); this.self = new Avatar(mine?.look ?? this.me?.look ?? defaultLook()); this.self.setArmor(mine?.armor ?? 0); this.view.scene.add(this.self.root);
     for (const e of r.ents) if (e.id !== r.you) this.add(e);
     for (const n of r.npcs) { const e = this.make({ id: -1, name: n.name, kind: 'npc', look: n.look, x: n.x, y: n.y, z: n.z, yaw: n.yaw }); e.npc = n; e.flags = F.GROUND; this.retag(e); this.npcs.push(e); }
@@ -107,7 +111,7 @@ export class Game {
     const pv = this.spec ? 0 : this.persp, yaw = c.yaw + (pv === 2 ? Math.PI : 0), pitch = pv === 2 ? -c.pitch : c.pitch, d = lookDir(yaw, pitch);
     if (pv) { const h = raycast(w, ex, ey, ez, -d[0], -d[1], -d[2], 4.2, true), k = (h ? h.dist : 4.2) - 0.25; ex -= d[0] * k; ey -= d[1] * k; ez -= d[2] * k; } else { ex += Math.cos(c.yaw) * Math.sin(this.bob) * 0.03 * this.bobA; ez -= Math.sin(c.yaw) * Math.sin(this.bob) * 0.03 * this.bobA; }
     cam.position.set(ex, ey, ez); cam.rotation.set(pitch, yaw, roll, 'YXZ'); const fov = this.view.fov() + (sp > 5.2 && !b.fly ? 5 : 0) - (this.using && this.held === I.BOW ? 12 * Math.min(1, this.useT) : 0); if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 9); cam.updateProjectionMatrix(); }
-    listener(ex, ey, ez, c.yaw); this.entities(dt); if (this.self) { const s = this.self; s.root.position.set(x, y, z); s.root.visible = pv > 0 && !(s.dead && this.hp > 0); s.setHeld(this.held); s.update(dt, c.yaw, c.pitch, sp, this.flags()); }
+    if (this.room.env.cycle) this.view.daytime(this.time); listener(ex, ey, ez, c.yaw); this.entities(dt); if (this.self) { const s = this.self; s.root.position.set(x, y, z); s.root.visible = pv > 0 && !(s.dead && this.hp > 0); s.setHeld(this.held); s.update(dt, c.yaw, c.pitch, sp, this.flags()); }
     this.actions(dt); this.handFrame(dt); this.view.frame(dt, pv === 0 && this.alive);
   }
   private flags() { const b = this.b, c = this.ctl; return (b.sneak ? F.SNEAK : 0) | (c.sprinting ? F.SPRINT : 0) | (b.ground ? F.GROUND : 0) | (b.fly ? F.FLY : 0) | (this.using ? F.USING : 0); }
@@ -135,7 +139,7 @@ export class Game {
       const h = e.hist; while (h.length > 2 && h[1]!.t <= t) h.shift(); const p = h[0], q = h[1]; const ox = e.x, oz = e.z;
       if (p) { const f = q ? Math.max(0, Math.min(1, (t - p.t) / (q.t - p.t))) : 0, r = q ?? p; let dy = r.yaw - p.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); e.x = p.x + (r.x - p.x) * f; e.y = p.y + (r.y - p.y) * f; e.z = p.z + (r.z - p.z) * f; e.yaw = p.yaw + dy * f; e.pitch = p.pitch + (r.pitch - p.pitch) * f; const l = f > 0.5 ? r : p; e.flags = l.flags; e.held = l.held; }
       const v = Math.hypot(e.x - ox, e.z - oz) / Math.max(dt, 0.001); e.speed += (Math.min(v, 9) - e.speed) * Math.min(1, dt * 14); const d = Math.hypot(e.x - cam.x, e.y - cam.y, e.z - cam.z);
-      e.av.root.position.set(e.x, e.y, e.z); if (!e.av.dead) e.av.root.visible = d < 100 && !(e.flags & F.HIDDEN); e.av.setHeld(e.held); if (d < 70) e.av.update(dt, e.yaw, e.pitch, e.speed, e.flags);
+      e.av.root.position.set(e.x, e.y, e.z); if (!e.av.dead) e.av.root.visible = d < 100 && !(e.flags & F.HIDDEN); e.av.setHeld(e.held); if (d < 70) e.av.shade(this.view.lum(e.x, e.y + 0.9, e.z)), e.av.update(dt, e.yaw, e.pitch, e.speed, e.flags);
       if (e.tag) { e.tag.position.set(e.x, e.y + (e.flags & F.SNEAK ? 2 : 2.2) - e.av.lowered, e.z); e.tag.visible = settings.names && !e.av.dead && !(e.flags & F.HIDDEN) && d < (e.flags & F.SNEAK ? 8 : 46) && (this.room?.mode !== 'murder' || d < 14); }
       if (e.flags & F.GROUND && d < 22) { e.walked += Math.hypot(e.x - ox, e.z - oz); if (e.walked > 2.1) { e.walked = 0; const id = this.world!.get(Math.floor(e.x), Math.floor(e.y - 0.2), Math.floor(e.z)); if (id) blockSound('step', BLOCKS[id]!.sound, e); } }
       const tr = e.info.look?.trail; if (tr && e.speed > 1 && d < 40 && Math.random() < dt * 14) this.view.fx.trail(tr, e.x, e.y, e.z);
@@ -146,7 +150,7 @@ export class Game {
   // ------------------------------------------------------------ Acciones
   private pick() {
     const w = this.world!, b = this.b, c = this.ctl, d = lookDir(c.yaw, c.pitch), ey = b.y + (b.sneak ? EYE_SNEAK : EYE), hit = raycast(w, b.x, ey, b.z, ...d, this.caps.creative ? 5.4 : 4.7); let best = Math.min(3.35, hit?.dist ?? 99), ent: Ent | null = null;
-    const test = (e: Ent, r = best) => { if (e.av.dead || e.flags & F.HIDDEN) return; const h = e.info.mob && e.info.mob !== 'zombie' ? 1 : HEIGHT, q = rayBox(b.x, ey, b.z, ...d, e.x - 0.36, e.y, e.z - 0.36, e.x + 0.36, e.y + h + 0.1, e.z + 0.36); if (q && q.t < r) { best = q.t; ent = e; } };
+    const test = (e: Ent, r = best) => { if (e.av.dead || e.flags & F.HIDDEN) return; const h = MOBS[e.info.mob ?? '']?.h ?? HEIGHT, q = rayBox(b.x, ey, b.z, ...d, e.x - 0.36, e.y, e.z - 0.36, e.x + 0.36, e.y + h + 0.1, e.z + 0.36); if (q && q.t < r) { best = q.t; ent = e; } };
     if (!this.spec) { for (const e of this.ents.values()) test(e); for (const n of this.npcs) test(n, Math.min(hit?.dist ?? 99, ent ? best : 5.5)); } this.target = { hit, ent };
   }
   private canEdit() { return this.alive && this.caps.build && (this.state === 'playing' || this.state === 'open'); }
@@ -173,14 +177,16 @@ export class Game {
     const q = BLOCKS[id]!, R = WIDTH / 2 - 0.02; if (q.solid && b.x + R > x + q.box[0] && b.x - R < x + q.box[3] && b.z + R > z + q.box[2] && b.z - R < z + q.box[5] && b.y + HEIGHT > y + q.box[1] && b.y + 0.02 < y + q.box[4]) return false;
     this.report(true); this.send({ t: 'place', x, y, z }); this.placeCool = 0.2; this.swing(); if (id !== B.TNT || this.caps.creative) { this.view.setBlocks([x, y, z, toward(id, this.ctl.yaw)]); blockSound('place', q.sound, { x: x + 0.5, y: y + 0.5, z: z + 0.5 }); } if (!this.caps.creative) { const s = this.inv[this.slot]; if (s && --s[1] <= 0) this.inv[this.slot] = null; this.on({ t: 'inv', s: this.inv, armor: this.armor }); } return true;
   }
-  usable(id: number) { return BASE[id] === B.CHEST || id === B.CRAFTING || id === B.NOTE || id === B.BELL; }
+  usable(id: number) { return BASE[id] === B.CHEST || id === B.CRAFTING || id === B.NOTE || id === B.BELL || (this.room?.mode === 'solo' && this.tends(id)); }
+  /** En Supervivencia también responden el horno, la cama y, según lo que se lleve, la tierra y los cultivos. */
+  private tends(id: number) { const h = this.held, b = BASE[id]!; return b === B.FURNACE || b === B.FURNACE_LIT || isBed(id) || ((h === I.WOOD_HOE || h === I.IRON_HOE) && (id === B.GRASS || id === B.DIRT || id === B.PATH || id === B.SNOWY_GRASS)) || (h === I.SEEDS && id === B.FARMLAND) || (h === I.BONE && (id === B.WHEAT_0 || id === B.WHEAT_1 || id === B.SAPLING)); }
   leftDown() { if (!this.alive || this.loading) return; const e = this.target.ent; this.swing(); if (e && !e.npc) { this.report(true); this.send({ t: 'attack', id: e.info.id }); sfx('swing'); } else if (e?.npc) this.send({ t: 'npc', id: e.npc.id }); else if (!this.target.hit || !this.canEdit()) { this.send({ t: 'swing' }); sfx('swing', undefined, 0, 0.3); } }
   rightDown() {
     if (!this.alive || this.loading) return; const e = this.target.ent, h = this.target.hit; this.report(true);
     if (e?.npc) { this.send({ t: 'npc', id: e.npc.id }); this.swing(); return; } if (e && e.info.kind === 'player' && this.onUse(e)) return;
     if (h && this.usable(h.id) && !(this.b.sneak && isPlaceable(this.held))) { this.send({ t: 'block', x: h.x, y: h.y, z: h.z }); this.swing(); return; }
     if (this.held === I.PROFILE) { dispatchEvent(new Event('mpw:profile')); return; } if (this.tryPlace()) return; const it = itemDef(this.held); if (!it || it.kind === 'block' || it.kind === 'tool' || it.kind === 'material') return;
-    this.send({ t: 'use' }); if (it.kind === 'bow') { if (this.inv.some((s) => s?.[0] === I.ARROW)) { this.using = true; this.useT = 0; } } else if (it.kind === 'food') { if (this.hp < 20 || it.absorb) { this.using = true; this.useT = 0; } } else this.swing();
+    this.send({ t: 'use' }); if (it.kind === 'bow') { if (this.inv.some((s) => s?.[0] === I.ARROW)) { this.using = true; this.useT = 0; } } else if (it.kind === 'food') { if ((this.food >= 0 ? this.food < 20 : this.hp < 20) || it.absorb) { this.using = true; this.useT = 0; } } else this.swing();
   }
   rightUp() { if (this.using) { this.using = false; this.report(true); this.send({ t: 'release' }); } }
   pickBlock() { const h = this.target.hit; if (!h) return; const i = this.inv.slice(0, 9).findIndex((s) => s?.[0] === BASE[h.id]); if (i >= 0) this.setSlot(i); else if (this.caps.creative) this.send({ t: 'inv', op: 'creative', item: BASE[h.id]!, b: this.slot }); }
@@ -197,7 +203,7 @@ export class Game {
     const bow = id === I.BOW, k = this.using ? Math.min(1, this.useT * 3) : 0;
     if (bow) { grab(it, 0.6, [0, Math.PI - 1.05 - 0.4 * k, -0.62 - 0.16 * k], [0.12, 0.12, 0], [0, 0.2, 0]); if (k) { this.hand.position.x -= 0.3 * k * asp; this.hand.position.y += 0.06 * k; this.hand.position.z += 0.1 * Math.min(1, this.useT); } }
     else if (gripped(id)) grab(it, 0.62, [0, Math.PI - 1.02, 0.3], [-0.3, -0.3, 0], [0.05, -0.02, 0]); // Mango abajo a la derecha, punta hacia el centro de la pantalla.
-    else if (it.userData.flat) grab(it, 0.34, [0.05, -0.42, 0], [0, 0, 0], [0, 0.12, 0]);
+    else if (it.userData.flat) grab(it, 0.3, [0.05, -0.42, 0], [0, 0, 0], [0, 0.12, 0]);
     else grab(it, 0.25, [0.06, 0.72, 0], [0, 0, 0], [0.03, 0.1, 0]);
     if (k && !bow) { this.hand.position.x -= 0.36 * k * asp; this.hand.position.y += (0.14 + Math.sin(performance.now() / 45) * 0.025) * k; if (Math.random() < dt * 6) sfx('eat', undefined, 0, 0.2); if (this.useT * 0.9 > 1.35) this.using = false; }
   }

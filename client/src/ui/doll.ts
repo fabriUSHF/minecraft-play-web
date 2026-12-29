@@ -13,6 +13,8 @@ export class Doll {
     this.raf = requestAnimationFrame(this.frame);
   }
   set(look: Look) { this.look = look; this.av.setLook(look); }
+  /** Con qué va equipado: armadura puesta y objeto en la mano. */
+  wear(armor: number, held: number) { this.av.setArmor(armor); this.av.setHeld(held); }
   emote(k: number) { this.av.emote(k); }
   private frame = (n: number) => {
     this.raf = requestAnimationFrame(this.frame); const dt = Math.min(0.05, (n - this.last) / 1000); this.last = n; const w = this.el.clientWidth, h = this.el.clientHeight; if (!w || !h) return; const r = Math.min(2, devicePixelRatio);

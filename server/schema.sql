@@ -65,4 +65,13 @@ create table if not exists parkour (
   at timestamptz not null default now(),
   primary key (user_id, course)
 );
+-- Mundo de Supervivencia de cada cuenta: bloques comprimidos y el resto del estado en JSON.
+create table if not exists worlds (
+  user_id integer primary key references users(id) on delete cascade,
+  data bytea not null,
+  state jsonb not null,
+  day integer not null default 1,
+  best integer not null default 1,
+  updated_at timestamptz not null default now()
+);
 create index if not exists parkour_rank on parkour(course, ms);

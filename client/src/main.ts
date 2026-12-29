@@ -5,6 +5,7 @@ import { I } from '../../shared/items.ts';
 import { lobbyMap } from '../../shared/maps/lobby.ts';
 import type { S2C } from '../../shared/protocol.ts';
 import { setMusic, sfx, unlock } from './audio/audio.ts';
+import { loadPack } from './engine/pack.ts';
 import { Game } from './game/game.ts';
 import { api } from './net.ts';
 import { h, fill, paintVars, copy } from './ui/dom.ts';
@@ -69,6 +70,7 @@ export class App {
     this.hud.frame(dt, this.playing && !this.panels.current && !this.lost.classList.contains('on'));
   };
 }
-const app = new App(); addEventListener('keyup', (e) => { if (e.code === 'Tab') app.tabUp(); }); addEventListener('blur', () => app.tabUp());
+await loadPack(); const app = new App(); addEventListener('keyup', (e) => { if (e.code === 'Tab') app.tabUp(); }); addEventListener('blur', () => app.tabUp());
+document.addEventListener('visibilitychange', () => { if (document.hidden && app.playing && app.game.room?.mode === 'solo' && !app.panels.current) app.panels.open('pause'); }); // Cambiar de aplicación en el móvil también para el mundo.
 addEventListener('mpw:profile', () => app.panels.open('profile', app.game.me!.name));
 if (new URLSearchParams(location.search).has('debug')) Object.assign(window, { mpw: { app, I, sfx, maps: () => import('../../shared/maps/index.ts') } });

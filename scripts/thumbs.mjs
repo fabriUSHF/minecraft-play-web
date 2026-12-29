@@ -9,7 +9,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
 const web = createServer(async (q, r) => { const p = new URL(q.url, 'http://x').pathname; try { const f = await readFile('dist' + (p === '/' ? '/index.html' : p)); r.writeHead(200, { 'content-type': TYPES[extname(p)] ?? 'text/html' }).end(f); } catch { r.writeHead(p.startsWith('/api') ? 200 : 404, { 'content-type': 'application/json' }).end('{"me":null}'); } });
 await new Promise((r) => web.listen(0, r)); const url = `http://localhost:${web.address().port}/?debug`, out = 'client/public/thumbs', tmp = process.env.TMPDIR ?? '/tmp'; await mkdir(out, { recursive: true });
-const FN = { bedwars: 'bedwarsMap', skywars: 'skywarsMap', tntrun: 'tntrunMap', spleef: 'spleefMap', build: 'buildMap', parkour: 'parkourMap', murder: 'murderMap', bridge: 'bridgeMap', survival: 'survivalMap', oneblock: 'oneblockMap' };
+const FN = { bedwars: 'bedwarsMap', skywars: 'skywarsMap', tntrun: 'tntrunMap', spleef: 'spleefMap', build: 'buildMap', parkour: 'parkourMap', murder: 'murderMap', bridge: 'bridgeMap', survival: 'survivalMap', oneblock: 'oneblockMap', solo: 'wildMap' };
 // Encuadres propios donde la vista de espectador no luce; el resto usa la del mapa. [x, y, z, mirando a x, y, z]
 const CAM = { murder: [30.5, 15.5, 27.5, 42, 8.5, 38], oneblock: [51.6, 32.6, 51.2, 48.5, 30.6, 48.5] };
 const only = process.argv.slice(2), jobs = Object.keys(FN).filter((k) => !only.length || only.includes(k));

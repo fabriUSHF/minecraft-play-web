@@ -1,3 +1,4 @@
+import type { SoloState } from './room.ts';
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { cleanLook, cosmetic, defaultLook, type Look } from '../shared/cosmetics.ts';
@@ -51,10 +52,23 @@ export class Accounts {
   logout(token: string) { return this.db.q('delete from sessions where token_hash=$1', [sha(token)]); }
 
   async me(uid: number): Promise<Me | null> {
-    const [u] = await this.db.q('select id, name, coins, xp, look, created_at from users where id=$1', [uid]);
+    const [u] = await this.db.q('select u.id, u.name, u.coins, u.xp, u.look, u.created_at, w.day from users u left join worlds w on w.user_id = u.id where u.id=$1', [uid]);
     if (!u) return null;
     const own = await this.db.q('select item from owned where user_id=$1', [uid]);
-    return { id: u.id, name: u.name, coins: u.coins, xp: u.xp, look: u.look, owned: own.map((o) => o.item), created: new Date(u.created_at).toISOString() };
+    return { id: u.id, name: u.name, coins: u.coins, xp: u.xp, look: u.look, owned: own.map((o) => o.item), created: new Date(u.created_at).toISOString(), solo: u.day ?? 0 };
+  }
+  // --- Mundo de Supervivencia: uno por cuenta. ---
+  async world(uid: number): Promise<{ data: Uint8Array; state: SoloState } | null> { const [w] = await this.db.q('select data, state from worlds where user_id=$1', [uid]); return w ? { data: w.data, state: w.state } : null; }
+  async saveWorld(uid: number, data: Uint8Array | null, state: string, day: number) {
+    if (data) await this.db.q('insert into worlds(user_id, data, state, day, best) values ($1,$2,$3,$4,$4) on conflict (user_id) do update set data=excluded.data, state=excluded.state, day=excluded.day, best=greatest(worlds.best, excluded.day), updated_at=now()', [uid, data, state, day]);
+    else await this.db.q('update worlds set state=$2, day=$3, best=greatest(best, $3), updated_at=now() where user_id=$1', [uid, state, day]);
+  }
+  /** Premio de un logro. Queda anotado en la cuenta, así que empezar otro mundo no lo vuelve a pagar. */
+  goal(uid: number, id: string, coins: number): Promise<number | null> {
+    return this.db.tx(async (q) => {
+      const got = await q('insert into owned(user_id, item) values ($1,$2) on conflict do nothing returning item', [uid, 'goal:' + id]); if (!got[0]) return null;
+      const [u] = await q('update users set coins = coins + $1, xp = xp + $1 where id=$2 returning coins', [coins, uid]); return u?.coins ?? null;
+    });
   }
   async setLook(me: Me, raw: unknown): Promise<Look> {
     const look = cleanLook(raw, me.look, new Set(me.owned));
@@ -118,17 +132,19 @@ export class Accounts {
   async profile(name: string) {
     const [u] = await this.db.q('select id, name, coins, xp, look, created_at from users where name_key=$1', [name.toLowerCase()]);
     if (!u) throw new UserError('No existe ningún jugador con ese nombre.', 404);
-    const [stats, history, parkour] = await Promise.all([
+    const [stats, history, parkour, solo] = await Promise.all([
       this.db.q('select mode, played, wins, kills, deaths from stats where user_id=$1', [u.id]),
       this.db.q(`select m.mode, m.players, m.seconds, m.ended_at as at, p.place, p.won, p.kills, p.score, p.coins from match_players p join matches m on m.id = p.match_id where p.user_id=$1 order by m.ended_at desc limit 25`, [u.id]),
       this.db.q('select course, ms from parkour where user_id=$1', [u.id]),
+      this.db.q('select day, best from worlds where user_id=$1', [u.id]),
     ]);
-    return { name: u.name, xp: u.xp, look: u.look, created: u.created_at, stats, history, parkour };
+    return { name: u.name, xp: u.xp, look: u.look, created: u.created_at, stats, history, parkour, solo: solo[0] ?? null };
   }
   async leaderboard(kind: string) {
     if (PARKOUR_COURSES.some((c) => c.id === kind))
       return this.db.q('select u.name, u.look, p.ms as value from parkour p join users u on u.id = p.user_id where p.course=$1 order by p.ms, p.at limit 50', [kind]);
     if (kind === 'xp') return this.db.q('select name, look, xp as value from users where xp > 0 order by xp desc, id limit 50');
+    if (kind === 'solo') return this.db.q('select u.name, u.look, w.best as value from worlds w join users u on u.id = w.user_id where w.best > 1 order by w.best desc, w.updated_at limit 50');
     if (kind === 'wins') return this.db.q('select u.name, u.look, sum(s.wins)::int as value, sum(s.played)::int as played from stats s join users u on u.id = s.user_id group by u.id having sum(s.wins) > 0 order by value desc, played limit 50');
     if (!MODES.some((m) => m.id === kind)) throw new UserError('Clasificación desconocida.', 404);
     return this.db.q('select u.name, u.look, s.wins as value, s.played, s.kills from stats s join users u on u.id = s.user_id where s.mode=$1 and s.wins > 0 order by s.wins desc, s.played limit 50', [kind]);

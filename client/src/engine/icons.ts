@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BLOCKS } from '../../../shared/blocks.ts';
 import { I, itemDef } from '../../../shared/items.ts';
-import { tile } from './textures.ts';
+import { tile, packed } from './textures.ts';
 
 /** Iconos de objetos 16×16 dibujados por código con la paleta de cada material. */
 type Draw = (p: (x: number, y: number, c: string) => void, l: string, b: string, d: string) => void;
@@ -26,6 +26,14 @@ const DRAW: Record<string, Draw> = {
   ingot: rows(['......+++++.', '...+++++++#-', '+++++++###--', '+#######---.', '-####---....', '.---........'], 2, 5),
   gem: rows(['...++++...', '..+w+###..', '.+w+####-.', '+w+######-', '+++#####--', '.+#####--.', '..+###--..', '...+#--...', '....--....'], 3, 3),
   lump: rows(['...+++....', '.++###+...', '+###+##-..', '+#####+#-.', '-##+####-.', '.-#####--.', '..------..'], 3, 5), stick: (p) => { diag(p, 3, 13, 11, W1, W2); },
+  hoe: (p, l, b, d) => { handle(p, 10); for (const [x, y, c] of [[7, 1, l], [8, 1, l], [9, 1, l], [10, 1, l], [11, 2, l], [6, 2, l], [7, 2, b], [8, 2, b], [9, 2, b], [10, 2, b], [6, 3, d], [7, 3, d], [11, 3, b], [12, 3, d], [10, 3, d]] as const) p(x, y, c); },
+  wheat: rows(['.....+...+..', '..+.+#+.+#+.', '.+#+-#-+##-.', '.-##+-+##-..', '..-#+#+#-...', '+..+-#-+.+..', '#+.-##-.+#-.', '-#+.#-.+#-..', '.-#+#-+#-...', '...-##-.....', '....#-......', '....#-......'], 2, 2),
+  seeds: rows(['..g.......', '.g+g...g..', '.g#g..g+g.', '..g...g#g.', '.....g.g..', '..g.g+g...', '.g+gg#g...', '.g#g.g..g.', '..g....g+g', '.......g#g', '........g.'], 3, 3),
+  bone: rows(['........++..', '.......++++.', '.......+##+-', '......+##+--', '.....+#-....', '....+#-.....', '...+#-......', '.+++#-......', '+++##-......', '-+##--......', '.-+-........', '..-.........'], 2, 2),
+  string: rows(['..++++....', '.+...-+...', '+..+++.+..', '+.+...-+.+', '.+.+++..+-', '..+...++-.', '.+.+++.-..', '+.+...+...', '.-.++-....', '..-.......'], 3, 3),
+  powder: rows(['.....+......', '...+###+....', '..+#+##-#...', '.+##-####+..', '+###+##-###.', '-####+####--', '.---------..'], 2, 6),
+  hide: rows(['+#......+#..', '##+....+###.', '.####+####-.', '..########..', '..+#####+#..', '..########..', '..#+######..', '.+########+.', '###-####-##-', '##-..--..-#-', '--........-.'], 2, 3),
+  feather: rows(['.........++.', '.......+++#.', '......+w##-.', '.....+w#-#-.', '....+w#-##..', '...+w#-##-..', '...+#-##-...', '..+#-##-....', '..#-##-.....', '..-#-.......', '.-..........', '-...........'], 2, 2),
   compass: (p, l, b, d) => { for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const r = Math.hypot(x - 7.5, y - 7.5); if (r < 6.6) p(x, y, r > 5.2 ? (x + y < 15 ? l : d) : r > 4.4 ? b : '#2a2f3a'); } for (let i = 0; i < 4; i++) { p(8 + i, 7 - i, '#ff5a4d'); p(7 - i, 8 + i, '#ffffff'); } },
   rocket: rows(['....rr....', '...rrrr...', '...++++...', '...+##-...', '...rrrr...', '...+##-...', '...+##-...', '...rrrr...', '..r+##-r..', '..r.yy.r..', '....yy....', '....h.....', '....h.....'], 3, 1),
   door: rows(['hhhhhhhh', 'hHHhhHHh', 'hHHhhHHh', 'hHHhhHHh', 'hhhhhhhh', 'hhhhhhyh', 'hHHhhHHh', 'hHHhhHHh', 'hHHhhHHh', 'hHHhhHHh', 'hhhhhhhh'], 4, 2),
@@ -46,7 +54,8 @@ export function icon(id: number): HTMLCanvasElement {
     f(b.faces[2], u, v, 0, q, 24 - X, y0 + 11 * w, 0.82, sh); f(b.faces[4], u, -v, 0, q, 24, y0 + 22 * w, 0.62, sh); f(b.tex[0], u, -v, u, v, 24 - X, y0 + 11 * w, 1);
     g.setTransform(1, 0, 0, 1, 0, 0); return c;
   }
-  c.width = c.height = 16; if (it) (DRAW[it.icon] ?? DRAW.lump!)((x, y, col) => { g.fillStyle = col; g.fillRect(x, y, 1, 1); }, ...it.pal);
+  c.width = c.height = 16; const p = packed(`item:${id}`); if (p) { g.putImageData(new ImageData(new Uint8ClampedArray(p), 16, 16), 0, 0); return c; }
+  if (it) (DRAW[it.icon] ?? DRAW.lump!)((x, y, col) => { g.fillStyle = col; g.fillRect(x, y, 1, 1); }, ...it.pal);
   return c;
 }
 const urls = new Map<number, string>();
