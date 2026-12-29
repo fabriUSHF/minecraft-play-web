@@ -4,6 +4,7 @@ import { F, type C2S, type EntInfo, type S2C } from '../../../shared/protocol.ts
 import { sfx } from '../audio/audio.ts';
 import { faceUrl } from '../engine/skins.ts';
 import type { Game } from '../game/game.ts';
+import { touch } from '../device.ts';
 import { settings } from '../settings.ts';
 import { btn, fill, h, img, itemIcon, levelOf, mmss, pix, rich } from './dom.ts';
 
@@ -15,13 +16,15 @@ const CH: Record<Ch | 'sys', [string, string]> = { global: ['Global', '#fff1d0']
 export class Hud {
   readonly el = h('div#hud'); private g: Game; private bar = h('div.hotbar'); private hearts = h('div.hearts'); private nameEl = h('div.itemname'); private act = h('div.actionbar', { role: 'status' }); private titleEl = h('div.title'); private timerEl = h('div.timer'); private side = h('aside.side'); private toasts = h('div.toasts', { role: 'status', 'aria-live': 'polite' }); private roomEl = h('div.roomtag'); private tab = h('div.tablist'); private hurt = h('div.hurt'); private hint = h('div.clickhint', null, h('b', null, 'Haz clic para jugar'), h('span', null, 'Esc abre el menú')); private vote = h('div.vote'); private emo = h('div.emobar'); private stat = h('div.netstat'); private keys = h('div.keys'); private cross = h('div.cross');
   readonly chat = h('section.chat'); private log = h('div.log', { role: 'log' }); private input = h('input', { type: 'text', maxLength: 200, autocomplete: 'off', spellcheck: false, 'aria-label': 'Mensaje' }) as HTMLInputElement; private chLabel = btn('Global', () => this.cycle(), 'ch') as HTMLElement; private form = h('form.say'); chatOpen = false; private ch: Ch = 'global'; private pm = ''; private hist: string[] = []; private histAt = -1;
-  players = new Map<number, EntInfo>(); online = 0; private timers: { nm?: number; act?: number; ti?: number } = {}; private tEnd = 0; private tLabel = ''; private tUp = 0; private voting = false; emoting = false; private fps = 60; private shown = ''; private count = 0; inParty = false; onChat: (open: boolean) => void = () => {}; private lastTick = 0;
+  players = new Map<number, EntInfo>(); online = 0; private timers: { nm?: number; act?: number; ti?: number } = {}; private tEnd = 0; private tLabel = ''; private tUp = 0; private voting = false; emoting = false; private fps = 60; private shown = ''; private count = 0; inParty = false; onChat: (open: boolean) => void = () => {}; onOpen: (k: 'modes' | 'share') => void = () => {}; private lastTick = 0;
   constructor(g: Game) {
-    this.g = g; this.el.id = 'hud'; this.form.append(this.chLabel, this.input); this.chat.append(this.log, this.form);
+    this.g = g; this.el.id = 'hud'; this.form.append(this.chLabel, this.input, h('button.send', { type: 'submit' }, 'Enviar')); this.chat.append(this.log, this.form);
     this.el.append(this.hurt, this.cross, this.roomEl, this.timerEl, this.side, this.titleEl, this.act, this.chat, h('div.dock', null, this.nameEl, this.hearts, this.bar), this.emo, this.vote, this.toasts, this.tab, this.keys, this.stat, this.hint);
     this.form.addEventListener('submit', (e) => { e.preventDefault(); this.submit(); }); this.input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') this.closeChat(); else if (e.key === 'Tab') { e.preventDefault(); this.cycle(); } else if (e.key === 'ArrowUp' && this.hist.length) { e.preventDefault(); this.histAt = Math.min(this.hist.length - 1, this.histAt + 1); this.input.value = this.hist[this.histAt]!; } });
     fill(this.emo, EMOTES.map((n, i) => h('div', null, h('kbd', null, i + 1), n)));
   }
+  /** Al cambiar entre dedo y ratón se redibuja lo que nombra teclas. */
+  retouch() { this.roomTag(); this.drawKeys(); this.drawBar(); }
   get mode() { return this.g.room?.mode; }
 
   // ------------------------------------------------------------ Mensajes del servidor
@@ -55,24 +58,24 @@ export class Hud {
   // ------------------------------------------------------------ Piezas
   private drawHearts(hp: number, abs: number) { const l: HTMLElement[] = [], add = (k: string, half: boolean) => { const e = h('span.heart' + (half ? '.half' : ''), null, img(pix('empty')), k !== 'empty' && img(pix(k), 'px top')); l.push(e); }; for (let i = 0; i < 10; i++) add(hp > i * 2 ? 'heart' : 'empty', hp > i * 2 && hp < i * 2 + 1.5); for (let i = 0; i < abs / 2; i++) add('gold', abs < i * 2 + 1.5); fill(this.hearts, l); this.hearts.classList.toggle('low', hp > 0 && hp <= 6); }
   drawBar() {
-    const s = this.g.inv.slice(0, 9); fill(this.bar, s.map((q, i) => { const d = q ? itemDef(q[0]) : null; return h('div.slot' + (i === this.g.slot ? '.on' : ''), null, h('i', null, i + 1), q && h('img.px', { src: itemIcon(q[0]), alt: d?.name ?? '', draggable: false }), q && q[1] > 1 && h('b', null, q[1])); }));
+    const s = this.g.inv.slice(0, 9); fill(this.bar, s.map((q, i) => { const d = q ? itemDef(q[0]) : null; return h('div.slot' + (i === this.g.slot ? '.on' : ''), null, h('i', null, i + 1), q && h('img.px', { src: itemIcon(q[0]), alt: d?.name ?? '', draggable: false }), q && q[1] > 1 && h('b', null, q[1])); }), touch.on && this.mode !== 'lobby' && this.mode !== 'parkour' && h('div.slot.bagb', { role: 'button', 'aria-label': 'Mochila' }, img(pix('bag'))));
     const a = itemDef(this.g.armor); this.hearts.dataset.armor = a ? a.name : ''; this.el.classList.toggle('noinv', this.g.spec || !this.g.inv.some(Boolean)); this.el.classList.toggle('peace', !this.g.caps.pvp && this.g.hp >= 20);
   }
   private showName() { const d = itemDef(this.g.held); if (!d) { this.nameEl.classList.remove('on'); return; } this.nameEl.textContent = d.name; this.nameEl.classList.add('on'); clearTimeout(this.timers.nm); this.timers.nm = window.setTimeout(() => this.nameEl.classList.remove('on'), 1500); }
   action(t: string) { this.act.textContent = t; this.act.classList.add('on'); clearTimeout(this.timers.act); this.timers.act = window.setTimeout(() => this.act.classList.remove('on'), 2600); }
   title(a: string, b = '', c = '#ffffff', ms = 2500) { fill(this.titleEl, h('strong', { style: `color:${/^#[0-9a-f]+$/i.test(c) ? c : '#fff'}` }, a), b && h('span', null, b)); this.titleEl.classList.remove('on'); void this.titleEl.offsetWidth; this.titleEl.classList.add('on'); clearTimeout(this.timers.ti); this.timers.ti = window.setTimeout(() => this.titleEl.classList.remove('on'), ms); }
   toast(t: string, k: string = 'info', act?: { label: string; send: C2S }) {
-    const e = h('div.toast.' + k, null, k === 'coin' && img(pix('coin')), h('span', null, t)); if (act) e.append(h('div.acts', null, btn(act.label, () => { this.g.send(act.send); e.remove(); }), h('small', null, 'tecla ', h('kbd', null, 'Y')))); if (act) { e.dataset.act = '1'; (e as unknown as { go: () => void }).go = () => { this.g.send(act.send); e.remove(); }; }
+    const e = h('div.toast.' + k, null, k === 'coin' && img(pix('coin')), h('span', null, t)); if (act) e.append(h('div.acts', null, btn(act.label, () => { this.g.send(act.send); e.remove(); }), !touch.on && h('small', null, 'tecla ', h('kbd', null, 'Y')))); if (act) { e.dataset.act = '1'; (e as unknown as { go: () => void }).go = () => { this.g.send(act.send); e.remove(); }; }
     this.toasts.append(e); while (this.toasts.children.length > 5) this.toasts.firstChild!.remove(); sfx(k === 'err' ? 'no' : k === 'coin' ? 'coin' : 'toast', undefined, 0, 0.4); setTimeout(() => { e.classList.add('bye'); setTimeout(() => e.remove(), 300); }, act ? 14000 : 4200);
   }
   /** Tecla Y: acepta la invitación más reciente sin soltar el ratón. */
   accept(): boolean { const l = [...this.toasts.querySelectorAll<HTMLElement>('[data-act]')], e = l[l.length - 1]; if (!e) return false; (e as unknown as { go: () => void }).go(); sfx('click'); return true; }
   private roomTag() {
     const r = this.g.room; if (!r) return; const act = [...this.players.values()].filter((e) => e.kind === 'player' && !e.spec).length, m = modeInfo(r.mode), st = this.g.state;
-    if (!m) { fill(this.roomEl, h('p.where', null, 'Plaza central'), h('p', null, `${act} aquí, ${this.online} en línea`)); return; }
+    if (!m) { fill(this.roomEl, h('p.where', null, 'Plaza central'), h('p', null, `${act} aquí, ${this.online} en línea`), touch.on && btn('Minijuegos', () => this.onOpen('modes'), 'mini go')); return; }
     const wait = st === 'waiting' || st === 'countdown', host = r.host === this.g.me?.name;
     if (!wait) { fill(this.roomEl); return; }
-    fill(this.roomEl, h('p.where', { style: `color:${m.accent}` }, m.name, r.variant && m.variants ? ` ${m.variants.find((v) => v.id === r.variant)?.name.toLowerCase() ?? ''}` : ''), h('p', null, h('b', null, `${act}/${r.max}`), ' jugadores', act < r.min ? ` (hacen falta ${r.min})` : ''), h('p.code', null, 'Código ', h('b', null, r.code), h('kbd', null, 'I'), ' copiar enlace'), host && h('p', null, h('kbd', null, 'L'), act < r.min ? ' practicar sin premio' : ' empezar ya'), h('ol', null, m.how.map((q) => h('li', null, q))));
+    fill(this.roomEl, h('p.where', { style: `color:${m.accent}` }, m.name, r.variant && m.variants ? ` ${m.variants.find((v) => v.id === r.variant)?.name.toLowerCase() ?? ''}` : ''), h('p', null, h('b', null, `${act}/${r.max}`), ' jugadores', act < r.min ? ` (hacen falta ${r.min})` : ''), h('p.code', null, 'Código ', h('b', null, r.code), !touch.on && [h('kbd', null, 'I'), ' copiar enlace']), touch.on && h('div.rowb', null, btn('Invitar', () => this.onOpen('share'), 'mini'), host && btn(act < r.min ? 'Practicar' : 'Empezar', () => this.g.send({ t: 'start' }), 'mini go')), !touch.on && host && h('p', null, h('kbd', null, 'L'), act < r.min ? ' practicar sin premio' : ' empezar ya'), h('ol', null, m.how.map((q) => h('li', null, q))));
   }
   private drawKeys() {
     const g = this.g, lobby = this.mode === 'lobby', k: [string, string][] = []; if (g.spec) k.push(['Espacio / Mayús', 'subir y bajar']); if (lobby) k.push(['M', 'minijuegos'], ['P', 'personaje'], ['N', 'amigos']); if (g.caps.build || this.mode === 'survival' || this.mode === 'skywars') k.push(['E', g.caps.creative ? 'bloques' : 'mochila']); if (g.caps.fly && !g.spec) k.push(['Espacio ×2', 'volar']); if (g.caps.djump > 0) k.push(['Espacio en el aire', `salto extra (${g.caps.djump})`]); k.push(['T', 'chat'], ['G', 'gestos'], ['Tab', 'jugadores']); fill(this.keys, k.map(([a, b]) => h('span', null, h('kbd', null, a), b)));
@@ -92,7 +95,7 @@ export class Hud {
   }
   private setCh(c: Ch) { this.ch = c; this.chLabel.textContent = c === 'pm' ? `A ${this.pm}` : CH[c][0]; (this.chLabel as HTMLElement).style.color = CH[c][1]; }
   private cycle() { const l: Ch[] = this.mode === 'lobby' ? ['global'] : ['room', 'global']; if (this.inParty) l.push('party'); if (this.pm) l.push('pm'); this.setCh(l[(l.indexOf(this.ch) + 1) % l.length]!); this.input.focus(); }
-  openChat(text = '', to?: string) { if (to) { this.pm = to; this.setCh('pm'); } this.chatOpen = true; this.el.classList.add('chatting'); this.input.value = text; this.histAt = -1; this.onChat(true); this.input.focus(); this.input.placeholder = 'Tab cambia de canal, /w nombre mensaje'; this.log.scrollTop = 1e6; }
+  openChat(text = '', to?: string) { if (to) { this.pm = to; this.setCh('pm'); } this.chatOpen = true; this.el.classList.add('chatting'); this.input.value = text; this.histAt = -1; this.onChat(true); this.input.focus(); this.input.placeholder = touch.on ? 'Escribe un mensaje' : 'Tab cambia de canal, /w nombre mensaje'; this.log.scrollTop = 1e6; }
   closeChat() { if (!this.chatOpen) return; this.chatOpen = false; this.el.classList.remove('chatting'); this.input.blur(); this.onChat(false); }
   private submit() {
     const t = this.input.value.trim(); if (!t) { this.closeChat(); return; } this.hist.unshift(t); this.hist.length = Math.min(20, this.hist.length); let ch = this.ch, to = this.pm, m = t; const c = /^\/(\w+)\s*(.*)$/.exec(t);
@@ -102,7 +105,7 @@ export class Hud {
 
   // ------------------------------------------------------------ Cada fotograma
   frame(dt: number, playing: boolean) {
-    const g = this.g, n = performance.now(); this.fps += (1 / Math.max(dt, 0.001) - this.fps) * 0.05; const free = playing && g.ctl.enabled; this.hint.classList.toggle('on', playing && !this.chatOpen && !(free && (g.ctl.locked || g.ctl.virtual)));
+    const g = this.g, n = performance.now(); this.fps += (1 / Math.max(dt, 0.001) - this.fps) * 0.05; const free = playing && g.ctl.enabled; this.hint.classList.toggle('on', playing && !touch.on && !this.chatOpen && !(free && (g.ctl.locked || g.ctl.virtual)));
     let t = ''; if (this.count > n && (g.state === 'countdown')) t = `Empieza en|${Math.ceil((this.count - n) / 1000)}`; else if (this.tEnd > n) t = `${this.tLabel}|${mmss((this.tEnd - n) / 1000)}`; else if (this.tUp) { const s = (n - this.tUp) / 1000; t = `${this.tLabel}|${Math.floor(s / 60)}:${String(Math.floor(s) % 60).padStart(2, '0')}.${Math.floor(s * 10) % 10}`; }
     if (t !== this.shown) { this.shown = t; this.timerEl.classList.toggle('on', !!t); if (t) { const [a, b] = t.split('|'); fill(this.timerEl, h('small', null, a!), h('b', null, b!)); } }
     if (n - this.lastTick > 1000) { this.lastTick = n; this.stat.textContent = `${Math.round(this.fps)} fps  ${Math.round(g.net.rtt)} ms`; if (this.tabOn) this.showTab(true); }

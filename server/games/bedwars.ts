@@ -27,7 +27,7 @@ export class Bedwars extends Room {
   private next = { iron: [0, 0, 0, 0], gold: [0, 0, 0, 0], dia: 25, em: 40 }; private collapse = false;
   constructor(hub: RoomHost, o: RoomOpts) {
     super('bedwars', bedwarsMap(Date.now() & 0xffff), hub, o); this.voidY = 5; this.keepInv = true;
-    this.map.shops.forEach((s, i) => this.map.npcs.push({ id: 'shop' + i, name: 'Tendero', sub: 'Clic derecho', x: s[0], y: s[1], z: s[2], yaw: s[3], look: { ...defaultLook(i * 3 + 2), shirtStyle: 3, hat: 'tophat' } }));
+    this.map.shops.forEach((s, i) => this.map.npcs.push({ id: 'shop' + i, name: 'Tendero', sub: 'Tienda', x: s[0], y: s[1], z: s[2], yaw: s[3], look: { ...defaultLook(i * 3 + 2), shirtStyle: 3, hat: 'tophat' } }));
     this.map.teamChests.forEach((p) => this.chests.set(key(...p), { s: Inv.emptyInv(27), tier: -1, p }));
   }
   override spawnFor(p: Player) { if (p.team < 0) p.team = pickTeam(this, p, 4, 2); return this.map.spawns[p.team]!; }

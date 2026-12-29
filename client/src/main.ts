@@ -11,6 +11,8 @@ import { h, fill, paintVars, copy } from './ui/dom.ts';
 import { Hud } from './ui/hud.ts';
 import { Panels } from './ui/panels.ts';
 import { title } from './ui/title.ts';
+import { onTouchMode, touch } from './device.ts';
+import { TouchPad } from './ui/touch.ts';
 import { Wipe } from './ui/wipe.ts';
 
 /** Une juego, interfaz y sesión. */
@@ -20,7 +22,8 @@ export class App {
     paintVars(); this.game = new Game(document.getElementById('world') as HTMLCanvasElement, (m) => this.msg(m)); this.hud = new Hud(this.game); this.panels = new Panels(this); this.ui.append(this.hud.el, this.panels.el, this.wipe.el, this.lost); const g = this.game;
     g.ctl.onUnlock = () => { if (this.playing && !this.panels.current && !this.hud.chatOpen && !this.wipe.shut && document.hasFocus()) this.panels.open('pause'); }; g.ctl.onKey = (c, e) => this.key(c, e); this.hud.onChat = (o) => { if (o) g.ctl.unlock(); else if (!this.panels.current) g.ctl.lock(); };
     g.onLoaded = () => void this.loaded(); g.onStatus = (s, w) => this.status(s, w); g.onUse = (e) => { if (g.room?.mode !== 'lobby' && g.room?.mode !== 'parkour') return false; this.panels.open('player', e); return true; };
-    for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => unlock(), { capture: true }); requestAnimationFrame(this.frame); void this.boot();
+    this.hud.el.append(new TouchPad(document.getElementById('world') as HTMLCanvasElement, g, this.hud, (k) => { if (this.playing) this.panels.open(k); }).el); this.hud.onOpen = (k) => { if (k === 'share') void this.panels.share(); else this.panels.open(k); }; onTouchMode(() => this.hud.retouch());
+    for (const e of ['pointerdown', 'pointerup', 'touchend', 'keydown']) addEventListener(e, () => unlock(), { capture: true }); requestAnimationFrame(this.frame); void this.boot();
   }
   get playing() { return this.ready && !this.titleEl; }
   private async boot() { await Promise.all(['44px "Jersey 25"', '22px "Jersey 10"'].map((f) => document.fonts.load(f, 'Añ'))).catch(() => {}); let me = null, note = ''; try { me = (await api('me')).me; } catch (e) { note = e instanceof Error ? e.message : ''; } if (me) this.enter(); else this.showTitle(note); }
@@ -43,7 +46,7 @@ export class App {
   /** El mundo ha llegado: espera a tener mallado lo cercano antes de abrir el telón. */
   private async loaded() {
     await this.closing; const t = performance.now(); while (this.game.view.pending > 0.35 && performance.now() - t < 5000) await new Promise((r) => setTimeout(r, 30)); this.ready = true; this.pendingEnd = null; this.lost.classList.remove('on'); void this.wipe.open(); this.game.ctl.lock();
-    if (this.code && this.first) { const c = this.code; this.code = ''; history.replaceState(null, '', '/'); this.game.send({ t: 'enter', code: c }); } else if (this.first && !localStorage.getItem('mpw.help')) { localStorage.setItem('mpw.help', '1'); setTimeout(() => { if (this.playing && !this.panels.current) this.panels.open('help'); }, 700); } this.first = false;
+    if (this.code && this.first) { const c = this.code; this.code = ''; history.replaceState(null, '', '/'); this.game.send({ t: 'enter', code: c }); } else if (this.first && !localStorage.getItem('mpw.help')) { localStorage.setItem('mpw.help', '1'); setTimeout(() => { if (this.playing && !this.panels.current) this.panels.open('help'); }, 700); } if (this.first && touch.on && innerHeight > innerWidth) this.hud.toast('Gira el móvil: en horizontal se ve mucho mejor'); this.first = false;
   }
   private status(s: 'open' | 'lost' | 'closed', why?: string) {
     if (s === 'open') return; if (s === 'closed') { if (this.titleEl) return; if (why === 'Has entrado desde otra ventana.') { this.game.ctl.unlock(); fill(this.lost, h('div', null, h('h1', null, 'Sesión abierta en otra ventana'), h('p', null, 'Solo puedes jugar desde una a la vez.'), h('button.go', { type: 'button', on: { click: () => { this.lost.classList.remove('on'); this.enter(); } } }, 'Jugar aquí'))); this.lost.classList.add('on'); return; } this.showTitle(why); return; }

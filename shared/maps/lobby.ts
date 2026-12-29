@@ -74,7 +74,7 @@ export function lobbyMap(): LobbyMap {
     const [lx, lz] = at(0, -0.4), [nx, nz] = at(4.5, -2), [fx, fz] = at(0, -6);
     labels.push({ x: lx + 0.5, y: Y + 9.6, z: lz + 0.5, text: m.name, color: m.accent, size: 1.7 }, { id: 'n:' + m.id, x: lx + 0.5, y: Y + 8.3, z: lz + 0.5, text: '0 jugando', color: '#ffffff', size: 0.75 });
     const yaw = face(nx, nz, at(4.5, -8)[0], at(4.5, -8)[1]);
-    npcs.push({ id: m.id, name: m.name, sub: 'Clic derecho para jugar', x: nx + 0.5, y: Y + 1, z: nz + 0.5, yaw, look: { ...defaultLook(i * 5 + 1), ...NPC_SKIN[m.id] } });
+    npcs.push({ id: m.id, name: m.name, sub: 'Háblame para jugar', x: nx + 0.5, y: Y + 1, z: nz + 0.5, yaw, look: { ...defaultLook(i * 5 + 1), ...NPC_SKIN[m.id] } });
     const a = at(-2, 1), b = at(2, 1);
     gates.push({ mode: m.id, min: [Math.min(a[0], b[0]), Y + 1, Math.min(a[1], b[1])], max: [Math.max(a[0], b[0]) + 1, Y + 7, Math.max(a[1], b[1]) + 1], front: [fx + 0.5, Y + 1, fz + 0.5] });
   });
@@ -151,7 +151,7 @@ export function lobbyMap(): LobbyMap {
     w.set(C + x, Y, C + z, B.SLIME);
     pads.push({ p: [C + x, Y + 1, C + z], v: [Math.sign(x) * 11, 19, Math.sign(z) * 11] });
   }
-  labels.push({ x: C + 0.5, y: Y + 5.6, z: C + 9, text: 'MINECRAFT PLAY WEB', color: '#ffd1e3', size: 2 }, { x: C + 0.5, y: Y + 4.3, z: C + 9, text: 'Camina a un portal o pulsa M para elegir minijuego', color: '#ffffff', size: 1 });
+  labels.push({ x: C + 0.5, y: Y + 5.6, z: C + 9, text: 'MINECRAFT PLAY WEB', color: '#ffd1e3', size: 2 }, { x: C + 0.5, y: Y + 4.3, z: C + 9, text: 'Camina hasta un portal para elegir minijuego', color: '#ffffff', size: 1 });
 
   return {
     world: w, env: { sky: 'day', fog: 130, music: 'lobby' }, labels, npcs, chests: [], gates, dailyChest: daily, pads,

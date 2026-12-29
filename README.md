@@ -39,6 +39,10 @@ Abre <http://localhost:8080>. Sin configurar nada usa una base de datos PostgreS
 
 Para programar, `npm run dev` recarga servidor y cliente y se abre en <http://localhost:5173>.
 
+## En el móvil
+
+Se abre la misma dirección, sin instalar nada. Los controles táctiles aparecen solos: palanca bajo el pulgar izquierdo, arrastrar para mirar, un toque para usar o golpear, mantener para romper, y botones de golpear, usar, agacharse y saltar. En horizontal se ve mejor. Android tiene botón de pantalla completa; en iPhone, *Compartir → Añadir a pantalla de inicio*. Los gráficos arrancan en ligero y se suben en Ajustes.
+
 ## Publicarlo en internet gratis
 
 GitHub Pages no sirve: solo entrega archivos y este juego necesita un servidor con WebSockets y base de datos. La combinación gratuita preparada es **Neon** (base de datos) y **Render** (servidor). No piden instalar nada.
@@ -74,8 +78,8 @@ server/
   http.ts, db.ts, limits.ts
 client/src/
   engine/        render (three.js): mallado, luz, texturas, personajes, partículas
-  game/          predicción local, interpolación y controles
-  ui/            HUD, ventanas y pantalla de entrada
+  game/          predicción local, interpolación y controles de teclado y ratón
+  ui/            HUD, ventanas, pantalla de entrada y mando táctil
   audio/         efectos y música sintetizados
 ```
 
@@ -93,11 +97,14 @@ npm test
 npm run test:e2e
 ```
 
-La primera usa clientes automáticos que hablan el protocolo real y juegan a los diez modos, además de intentar hacer trampas. La segunda abre tres navegadores (necesita [Playwright](https://playwright.dev) y `npm run build`) y recorre registro, plaza, chat, amistad, invitación, partida, resultado y reconexión. `node tests/load.ts` mide la carga contra un servidor en marcha.
+```bash
+npm run test:movil
+```
+
+La primera usa clientes automáticos que hablan el protocolo real y juegan a los diez modos, además de intentar hacer trampas. La segunda abre tres navegadores (necesita [Playwright](https://playwright.dev) y `npm run build`) y recorre registro, plaza, chat, amistad, invitación, partida, resultado y reconexión. La tercera repite lo esencial en dos móviles emulados, solo con toques. `node tests/load.ts` mide la carga contra un servidor en marcha.
 
 ## Lo que todavía no hay
 
-- **Controles táctiles.** Hacen falta teclado y ratón.
 - **Recuperar la contraseña.** No se pide correo, así que quien la olvide pierde la cuenta.
 - **Moderación.** El chat limita la velocidad, las repeticiones y los caracteres de control, pero no filtra insultos ni hay forma de silenciar o denunciar.
 - **Islas de OneBlock guardadas.** Cada partida empieza de cero.

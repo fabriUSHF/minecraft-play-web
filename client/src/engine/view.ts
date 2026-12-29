@@ -1,3 +1,4 @@
+import { coarse } from '../device.ts';
 import * as THREE from 'three';
 import { BLOCKS } from '../../../shared/blocks.ts';
 import type { DropInfo, Env, Label } from '../../../shared/protocol.ts';
@@ -42,7 +43,7 @@ export class View {
   private handHemi = new THREE.HemisphereLight('#fff', '#998', 2.2); lost = false;
 
   constructor(canvas: HTMLCanvasElement) {
-    this.canvas = canvas; this.gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); this.gl.autoClear = false; this.gl.shadowMap.type = THREE.PCFShadowMap; this.gl.toneMapping = THREE.NoToneMapping;
+    this.canvas = canvas; this.gl = new THREE.WebGLRenderer({ canvas, antialias: !coarse, powerPreference: 'high-performance' }); this.gl.autoClear = false; this.gl.shadowMap.type = THREE.PCFShadowMap; this.gl.toneMapping = THREE.NoToneMapping;
     const tex = new THREE.DataArrayTexture(layerData() as Uint8Array<ArrayBuffer>, T, T, LAYERS.length); tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestMipmapLinearFilter; tex.generateMipmaps = true; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 4; tex.needsUpdate = true;
     this.mats = { solid: voxelMaterial(tex, false, this.amb), blend: voxelMaterial(tex, true, this.amb) };
     this.sun.castShadow = true; const sc = this.sun.shadow.camera; sc.left = sc.bottom = -46; sc.right = sc.top = 46; sc.near = 1; sc.far = 240; this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05; this.scene.add(this.sun, this.sun.target, this.hemi, this.clouds, this.fx.mesh);
@@ -60,7 +61,9 @@ export class View {
     addEventListener('resize', () => this.resize()); onSettings(() => this.apply()); this.apply();
   }
   private apply() { this.gl.shadowMap.enabled = this.sun.castShadow = settings.shadows > 0; const s = settings.shadows > 1 ? 4096 : 2048; if (this.sun.shadow.mapSize.x !== s) { this.sun.shadow.mapSize.set(s, s); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; } for (const m of Object.values(this.mats)) m.needsUpdate = true; this.setFog(); this.resize(); }
-  resize() { const w = innerWidth, h = innerHeight; this.gl.setPixelRatio(Math.min(devicePixelRatio, 2) * settings.scale); this.gl.setSize(w, h, false); this.cam.aspect = this.handCam.aspect = w / Math.max(1, h); this.cam.fov = settings.fov; this.cam.updateProjectionMatrix(); this.handCam.updateProjectionMatrix(); }
+  /** En vertical se abre el ángulo para no ver el mundo por una rendija. */
+  fov() { return Math.max(settings.fov, Math.min(100, 2 * Math.atan(Math.tan(0.48) / this.cam.aspect) * 180 / Math.PI)); }
+  resize() { const w = innerWidth, h = innerHeight; this.gl.setPixelRatio(Math.min(devicePixelRatio, 2) * settings.scale); this.gl.setSize(w, h, false); this.cam.aspect = this.handCam.aspect = w / Math.max(1, h); this.cam.fov = this.fov(); this.cam.updateProjectionMatrix(); this.handCam.updateProjectionMatrix(); }
   private setFog() { const far = Math.min(this.fogFar, settings.dist * CHUNK), f = this.scene.fog as THREE.Fog | null; if (f) { f.near = far * 0.55; f.far = far; } }
 
   load(w: World, env: Env) {

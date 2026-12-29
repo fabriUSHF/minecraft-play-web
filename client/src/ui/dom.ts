@@ -1,5 +1,6 @@
 import { icon } from '../engine/icons.ts';
 import { tile } from '../engine/textures.ts';
+import { touch } from '../device.ts';
 import { sfx } from '../audio/audio.ts';
 
 type Kid = Node | string | number | null | undefined | false | Kid[];
@@ -12,7 +13,7 @@ export function h<K extends string>(sel: K, props?: Props | null, ...kids: Kid[]
 }
 export function put(e: Node, l: Kid[]) { for (const k of l) { if (Array.isArray(k)) put(e, k); else if (k !== null && k !== undefined && k !== false) e.appendChild(k instanceof Node ? k : document.createTextNode(String(k))); } }
 export function fill(e: Element, ...kids: Kid[]) { e.replaceChildren(); put(e, kids); }
-export function btn(label: Kid, fn: (e: MouseEvent) => void, cls = '', props: Props = {}): HTMLButtonElement { return h('button' + (cls ? '.' + cls.split(' ').join('.') : ''), { type: 'button', ...props, on: { click: (e: MouseEvent) => { sfx('click'); fn(e); }, pointerenter: () => sfx('hover', undefined, 0, 0.25) } }, label) as HTMLButtonElement; }
+export function btn(label: Kid, fn: (e: MouseEvent) => void, cls = '', props: Props = {}): HTMLButtonElement { return h('button' + (cls ? '.' + cls.split(' ').join('.') : ''), { type: 'button', ...props, on: { click: (e: MouseEvent) => { sfx('click'); fn(e); }, pointerenter: () => { if (!touch.on) sfx('hover', undefined, 0, 0.25); } } }, label) as HTMLButtonElement; }
 
 /** Iconos pequeños dibujados píxel a píxel; cada letra es un color. */
 const PIX: Record<string, [string, Record<string, string>]> = {
@@ -23,6 +24,19 @@ const PIX: Record<string, [string, Record<string, string>]> = {
   star: ['...kk...|..kyyk..|kkkyykkk|kyyyyyyk|.kyyyyk.|.kyyyyk.|kyykkyyk|kkk..kkk', { k: '#3a2204', y: '#ffd84a' }],
   crown: ['k..kk..k|kkkyykkk|kykyykyk|kyyyyyyk|kyryybyk|kyyyyyyk|kooooook|kkkkkkkk', { k: '#3a2204', y: '#ffd84a', o: '#d98a1e', r: '#e8402f', b: '#4fc3ff' }],
 };
+for (const [k, d] of Object.entries({
+  menu: '.........|wwwwwwwww|.........|.........|wwwwwwwww|.........|.........|wwwwwwwww|.........',
+  chat: '.wwwwwww.|wwwwwwwww|w.w.w.w.w|wwwwwwwww|wwwwwwwww|.wwwwwww.|..www....|..ww.....|..w......',
+  people: '..ww..ww.|..ww..ww.|.........|.wwwwwww.|.wwwwwww.|.wwwwwww.|..ww..ww.|..ww..ww.|..ww..ww.',
+  smile: '.wwwwwww.|wwwwwwwww|ww.www.ww|ww.www.ww|wwwwwwwww|w.wwwww.w|ww.....ww|wwwwwwwww|.wwwwwww.',
+  eye: '.........|..wwwww..|.w.....w.|w..www..w|w..w.w..w|w..www..w|.w.....w.|..wwwww..|.........',
+  full: 'www...www|w.......w|w.......w|.........|.........|.........|w.......w|w.......w|www...www',
+  bag: '...www...|..w...w..|.wwwwwww.|wwwwwwwww|wwwwwwwww|ww.....ww|ww.www.ww|wwwwwwwww|.wwwwwww.',
+  sword: '......www|.....wwww|....wwww.|...wwww..|w.wwww...|.www.....|..ww.....|.w.ww....|w...w....',
+  hand: '...w.w...|.w.w.w.w.|.w.w.w.w.|.w.w.w.w.|.wwwwwwww|.wwwwwwww|.wwwwwww.|..wwwww..|..wwwww..',
+  up: '....w....|...www...|..wwwww..|.wwwwwww.|wwwwwwwww|...www...|...www...|...www...|...www...',
+  down: '...www...|...www...|...www...|...www...|wwwwwwwww|.wwwwwww.|..wwwww..|...www...|....w....',
+})) PIX[k] = [d, { w: '#fff1d0' }];
 const cache = new Map<string, string>();
 export function pix(k: string): string { let u = cache.get(k); if (!u) { const [d, p] = PIX[k]!, r = d.split('|'), c = document.createElement('canvas'); c.width = Math.max(...r.map((x) => x.length)); c.height = r.length; const g = c.getContext('2d')!; r.forEach((l, y) => [...l].forEach((ch, x) => { if (p[ch]) { g.fillStyle = p[ch]!; g.fillRect(x, y, 1, 1); } })); cache.set(k, (u = c.toDataURL())); } return u; }
 export const img = (src: string, cls = 'px', alt = '') => h('img.' + cls.split(' ').join('.'), { src, alt, draggable: false });

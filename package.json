@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit",
     "test": "TEST_MODE=1 node --test \"tests/*.test.ts\"",
     "test:e2e": "node tests/e2e/browser.mjs",
+    "test:movil": "node tests/e2e/mobile.mjs",
     "thumbs": "node scripts/thumbs.mjs"
   },
   "dependencies": {

@@ -12,6 +12,7 @@ import { paintSkin } from '../engine/skins.ts';
 import { View } from '../engine/view.ts';
 import { Net } from '../net.ts';
 import { settings } from '../settings.ts';
+import { autoHop } from '../ui/touch.ts';
 import { Controls } from './controls.ts';
 
 export interface Ent { info: EntInfo; av: Avatar; tag: THREE.Sprite | null; hist: (Snap & { t: number })[]; x: number; y: number; z: number; yaw: number; pitch: number; flags: number; held: number; speed: number; walked: number; npc?: NpcInfo }
@@ -22,7 +23,7 @@ export class Game {
   readonly view: View; readonly net: Net; readonly ctl: Controls; readonly on: (m: S2C) => void; onLoaded: () => void = () => {}; onStatus: (s: 'open' | 'lost' | 'closed', why?: string) => void = () => {}; onUse: (e: Ent) => boolean = () => false;
   me: Me | null = null; room: RoomInfo | null = null; world: World | null = null; state: RoomState = 'open'; ents = new Map<number, Ent>(); npcs: Ent[] = [];
   b = newBody(); inv: Slot[] = Array(36).fill(null); armor = 0; slot = 0; hp = 20; caps = { fly: false, build: false, pvp: false, creative: false, djump: 0 }; spec = false; self: Avatar | null = null;
-  persp = 0; target: Target = { hit: null, ent: null }; loading = true;
+  private hop = false; persp = 0; target: Target = { hit: null, ent: null }; loading = true;
   private seq = 0; private acc = 0; private sent = 0; private lastSent = ''; private off: number | null = null; private using = false; private useT = 0; private dig: { x: number; y: number; z: number; t: number; need: number; hitT: number } | null = null; private digCool = 0; private placeCool = 0; private walked = 0; private bob = 0; private bobA = 0; private eye = EYE; private yOff = 0; private wasGround = true; private fallV = 0; private swingT = 1; private shake = 0; private runT = 0;
   private hand = new THREE.Group(); private handItem: THREE.Object3D | null = null; private handId = -1; private arm: THREE.Mesh; private trailT = 0; private pingT = 0; private inwardT = 0;
   private prev = { x: 0, y: 0, z: 0 };
@@ -104,17 +105,18 @@ export class Game {
     const roll = Math.sin(this.bob) * 0.004 * this.bobA + (this.shake > 0 ? Math.sin(this.shake * 40) * this.shake * 0.06 : 0); let ex = x, ey = y + this.eye + this.yOff + Math.abs(Math.cos(this.bob)) * 0.045 * this.bobA, ez = z;
     const pv = this.spec ? 0 : this.persp, yaw = c.yaw + (pv === 2 ? Math.PI : 0), pitch = pv === 2 ? -c.pitch : c.pitch, d = lookDir(yaw, pitch);
     if (pv) { const h = raycast(w, ex, ey, ez, -d[0], -d[1], -d[2], 4.2, true), k = (h ? h.dist : 4.2) - 0.25; ex -= d[0] * k; ey -= d[1] * k; ez -= d[2] * k; } else { ex += Math.cos(c.yaw) * Math.sin(this.bob) * 0.03 * this.bobA; ez -= Math.sin(c.yaw) * Math.sin(this.bob) * 0.03 * this.bobA; }
-    cam.position.set(ex, ey, ez); cam.rotation.set(pitch, yaw, roll, 'YXZ'); const fov = settings.fov + (sp > 5.2 && !b.fly ? 5 : 0) - (this.using && this.held === I.BOW ? 12 * Math.min(1, this.useT) : 0); if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 9); cam.updateProjectionMatrix(); }
+    cam.position.set(ex, ey, ez); cam.rotation.set(pitch, yaw, roll, 'YXZ'); const fov = this.view.fov() + (sp > 5.2 && !b.fly ? 5 : 0) - (this.using && this.held === I.BOW ? 12 * Math.min(1, this.useT) : 0); if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 9); cam.updateProjectionMatrix(); }
     listener(ex, ey, ez, c.yaw); this.entities(dt); if (this.self) { const s = this.self; s.root.position.set(x, y, z); s.root.visible = pv > 0 && !(s.dead && this.hp > 0); s.setHeld(this.held); s.update(dt, c.yaw, c.pitch, sp, this.flags()); }
     this.actions(dt); this.handFrame(dt); this.view.frame(dt, pv === 0 && this.alive);
   }
   private flags() { const b = this.b, c = this.ctl; return (b.sneak ? F.SNEAK : 0) | (c.sprinting ? F.SPRINT : 0) | (b.ground ? F.GROUND : 0) | (b.fly ? F.FLY : 0) | (this.using ? F.USING : 0); }
   private tick(dt: number) {
-    const b = this.b, w = this.world!, c = this.ctl; this.prev = { x: b.x, y: b.y, z: b.z }; const inp = c.input(); if (this.using) { inp.sprint = false; if (!b.fly && b.ground) { inp.fwd *= 0.999; } }
+    const b = this.b, w = this.world!, c = this.ctl; this.prev = { x: b.x, y: b.y, z: b.z }; const inp = c.input(); if (this.hop) { inp.jump = true; this.hop = false; } if (this.using) { inp.sprint = false; if (!b.fly && b.ground) { inp.fwd *= 0.999; } }
     const y0 = b.y, g0 = b.ground;
     if (this.spec) { b.fly = true; const v = lookDir(c.yaw, c.pitch), s = inp.sprint ? 22 : 13, tx = (v[0] * inp.fwd + Math.cos(c.yaw) * inp.side) * s, tz = (v[2] * inp.fwd - Math.sin(c.yaw) * inp.side) * s, ty = (v[1] * inp.fwd + (inp.jump ? 1 : 0) - (inp.sneak ? 1 : 0)) * s, k = 1 - Math.exp(-dt * 8); b.vx += (tx - b.vx) * k; b.vy += (ty - b.vy) * k; b.vz += (tz - b.vz) * k; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; this.report(); return; }
     if (this.hp <= 0) { this.report(); return; }
     if (b.vy < this.fallV) this.fallV = b.vy; const wasV = this.fallV; step(w, b, inp, dt, this.using && !b.fly ? 0.45 : 1);
+    if (autoHop() && b.ground && (inp.fwd || inp.side) && !b.sneak && !b.fly && Math.hypot(b.x - this.prev.x, b.z - this.prev.z) < 0.02) { const l = Math.hypot(inp.fwd, inp.side), s = Math.sin(inp.yaw), k = Math.cos(inp.yaw), ax = Math.floor(b.x + (-s * inp.fwd + k * inp.side) / l * 0.7), az = Math.floor(b.z + (-k * inp.fwd - s * inp.side) / l * 0.7), fy = Math.floor(b.y + 0.05); this.hop = w.solid(ax, fy, az) && !w.solid(ax, fy + 1, az) && !w.solid(ax, fy + 2, az) && !w.solid(Math.floor(b.x), fy + 2, Math.floor(b.z)); }
     if (g0 && b.vy > 5 && inp.jump) sfx('jump', undefined, 0, 0.3); if (b.ground && g0 && b.y > y0 + 0.1) this.yOff -= b.y - y0;
     if (b.ground && !this.wasGround) { if (wasV < -11) sfx('land', undefined, 0, Math.min(0.8, -wasV / 40)); this.fallV = 0; } if (b.ground) this.fallV = 0; this.wasGround = b.ground;
     if (b.ground && !b.sneak) { this.walked += Math.hypot(b.x - this.prev.x, b.z - this.prev.z); if (this.walked > 2.1) { this.walked = 0; const id = b.under; if (id) blockSound('step', BLOCKS[id]!.sound); } }
