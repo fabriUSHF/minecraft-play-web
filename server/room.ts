@@ -234,7 +234,7 @@ export abstract class Room {
   private tickPlayer(p: Player) {
     if (p.away) {
       const wait = this.state === 'playing' ? this.grace : 15;
-      if (this.now - p.s.lostAt > wait * 1000) { this.say(`${p.name} no ha vuelto a tiempo`, '#ff9d8a'); this.leave(p, true); return; }
+      if (this.now - p.s.lostAt > wait * 1000) { if (this.mode !== 'lobby') this.say(`${p.name} no ha vuelto a tiempo`, '#ff9d8a'); this.leave(p, true); return; }
     }
     if (p.spec || !p.alive) return;
     if (p.useAt && itemDef(p.held)?.kind === 'food' && this.now - p.useAt >= 1300) this.eat(p);

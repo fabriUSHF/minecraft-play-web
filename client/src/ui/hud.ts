@@ -79,7 +79,7 @@ export class Hud {
   }
   showTab(on: boolean) {
     this.tab.classList.toggle('on', on); if (!on) return; const l = [...this.players.values()].filter((e) => e.kind === 'player').sort((a, b) => Number(!!a.spec) - Number(!!b.spec) || (a.team ?? -1) - (b.team ?? -1) || a.name.localeCompare(b.name));
-    fill(this.tab, h('h2', null, this.mode === 'lobby' ? 'En la plaza' : modeInfo(this.mode ?? '')?.name ?? '', h('small', null, `${l.length} jugadores, ${this.online} en línea`)), h('div.cols', null, l.map((e) => h('div' + (e.spec ? '.ghost' : ''), null, e.look && img(faceUrl(e.look)), h('span', { style: e.team !== undefined && e.team >= 0 ? `color:${TEAMS[e.team]?.hex}` : '' }, e.name), h('small', null, e.away ? 'sin conexión' : e.spec ? 'mira' : `nv ${e.level ?? levelOf(0)}`)))));
+    fill(this.tab, h('h2', null, this.mode === 'lobby' ? 'En la plaza' : modeInfo(this.mode ?? '')?.name ?? '', h('small', null, `${l.length} ${l.length === 1 ? "jugador" : "jugadores"}, ${this.online} en línea`)), h('div.cols', null, l.map((e) => h('div' + (e.spec ? '.ghost' : ''), null, e.look && img(faceUrl(e.look)), h('span', { style: e.team !== undefined && e.team >= 0 ? `color:${TEAMS[e.team]?.hex}` : '' }, e.name), h('small', null, e.away ? 'sin conexión' : e.spec ? 'mira' : `nv ${e.level ?? levelOf(0)}`)))));
   }
   showEmotes(on: boolean) { this.emoting = on; this.emo.classList.toggle('on', on); }
   get tabOn() { return this.tab.classList.contains('on'); }
@@ -87,7 +87,7 @@ export class Hud {
   // ------------------------------------------------------------ Chat
   private line(m: Extract<S2C, { t: 'chat' }>) {
     const me = this.g.me?.name, [n, col] = CH[m.ch], mine = m.from === me, who = m.ch === 'pm' ? (mine ? `a ${m.to}` : m.from!) : m.from;
-    const e = h('p', { style: `color:${m.c && /^#[0-9a-f]+$/i.test(m.c) ? m.c : m.ch === 'sys' ? CH.sys[1] : '#fff'}` }, n && h('i', { style: `color:${col}` }, n), who && h('button.who', { type: 'button', style: `color:${col}`, title: 'Escribir en privado', on: { click: () => { const o = m.ch === 'pm' && mine ? m.to! : m.from!; if (o !== me) { this.pm = o; this.setCh('pm'); this.input.focus(); } } } }, who), who ? ' ' : '', m.m);
+    const e = h('p', { style: `color:${m.c && /^#[0-9a-f]+$/i.test(m.c) ? m.c : m.ch === 'sys' ? CH.sys[1] : '#fff'}` }, n && h('i', { style: `color:${col}` }, n), who && h('button.from', { type: 'button', style: `color:${col}`, title: 'Escribir en privado', on: { click: () => { const o = m.ch === 'pm' && mine ? m.to! : m.from!; if (o !== me) { this.pm = o; this.setCh('pm'); this.input.focus(); } } } }, who), who ? ' ' : '', m.m);
     this.log.append(e); while (this.log.children.length > 90) this.log.firstChild!.remove(); this.log.scrollTop = 1e6; setTimeout(() => e.classList.add('old'), 9000); if (m.ch === 'pm' && !mine) { sfx('msg'); if (!this.pm) this.pm = m.from!; } else if (m.ch !== 'sys' && !mine) sfx('msg', undefined, 0, 0.2);
   }
   private setCh(c: Ch) { this.ch = c; this.chLabel.textContent = c === 'pm' ? `A ${this.pm}` : CH[c][0]; (this.chLabel as HTMLElement).style.color = CH[c][1]; }

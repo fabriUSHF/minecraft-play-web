@@ -63,6 +63,7 @@ export class Game {
       case 'drop': this.view.drop(m.d); break;
       case 'undrop': { const by = m.by; this.view.undrop(m.id, by === undefined ? undefined : () => (by === this.room?.you ? new THREE.Vector3(this.b.x, this.b.y + 0.8, this.b.z) : this.ents.has(by) ? new THREE.Vector3(this.ents.get(by)!.x, this.ents.get(by)!.y + 0.8, this.ents.get(by)!.z) : null)); break; }
       case 'labels': this.view.setLabels(m.l); break;
+      case 'vote': if (m.on && this.caps.fly) this.b.fly = true; break; // Se vota desde el aire, con toda la obra a la vista.
       case 'zone': this.view.zone(m.x, m.z, m.r); break;
     }
     this.on(m);

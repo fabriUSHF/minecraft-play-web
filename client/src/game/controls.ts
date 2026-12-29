@@ -6,10 +6,10 @@ import type { Game } from './game.ts';
 export class Controls {
   yaw = 0; pitch = 0; left = false; right = false; enabled = false; sprinting = false; virtual = false;
   onUnlock: () => void = () => {}; onKey: (code: string, e: KeyboardEvent) => boolean = () => false;
-  private keys = new Set<string>(); private game: Game; private canvas: HTMLCanvasElement; private lastW = 0; private lastSpace = 0; private dbl = false; private wheel = 0; private lockedAt = 0; walk = false;
+  private keys = new Set<string>(); private game: Game; private canvas: HTMLCanvasElement; private lastW = 0; private lastSpace = 0; private dbl = false; private wheel = 0; private lockedAt = 0; walk = false; private leaving = false; private want = false;
   constructor(canvas: HTMLCanvasElement, game: Game) {
     this.canvas = canvas; this.game = game;
-    document.addEventListener('pointerlockchange', () => { if (this.locked) { this.enabled = true; this.lockedAt = performance.now(); } else if (!this.virtual) { this.release(); this.onUnlock(); } });
+    document.addEventListener('pointerlockchange', () => { if (this.locked) { if (!this.want) { this.leaving = true; document.exitPointerLock(); return; } this.enabled = true; this.lockedAt = performance.now(); } else if (this.leaving) { this.leaving = false; if (this.want) this.lock(); } /* la interfaz soltó el ratón y quizá ya lo quiere de vuelta */ else if (!this.virtual) { this.want = false; this.release(); this.onUnlock(); } });
     document.addEventListener('pointerlockerror', () => this.goVirtual());
     canvas.addEventListener('mousedown', (e) => { if (!this.enabled) return; e.preventDefault(); if (!this.locked && !this.virtual) { this.lock(); return; } if (e.button === 0) { this.left = true; game.leftDown(); } else if (e.button === 2) { this.right = true; game.rightDown(); } else if (e.button === 1) game.pickBlock(); });
     addEventListener('mouseup', (e) => { if (e.button === 0) this.left = false; if (e.button === 2) { this.right = false; game.rightUp(); } });
@@ -26,8 +26,8 @@ export class Controls {
   get locked() { return document.pointerLockElement === this.canvas; }
   private goVirtual() { this.virtual = true; this.enabled = true; document.body.classList.add('vlock'); }
   /** Pide capturar el ratón. Si el navegador lo impide, se juega con el puntero oculto. */
-  lock() { this.enabled = true; if (this.locked || this.virtual) return; try { const p = this.canvas.requestPointerLock() as Promise<void> | undefined; p?.catch?.((e: DOMException) => { if (e?.name === 'NotSupportedError' || e?.name === 'WrongDocumentError') this.goVirtual(); }); } catch { this.goVirtual(); } }
-  unlock() { this.release(); if (this.virtual) { this.virtual = false; document.body.classList.remove('vlock'); } if (this.locked) document.exitPointerLock(); }
+  lock() { this.enabled = this.want = true; if (this.locked || this.virtual) return; try { const p = this.canvas.requestPointerLock() as Promise<void> | undefined; p?.catch?.((e: DOMException) => { if (e?.name === 'NotSupportedError' || e?.name === 'WrongDocumentError') this.goVirtual(); }); } catch { this.goVirtual(); } }
+  unlock() { this.want = false; this.release(); if (this.virtual) { this.virtual = false; document.body.classList.remove('vlock'); } if (this.locked && !this.leaving) { this.leaving = true; document.exitPointerLock(); } }
   private release(off = true) { if (off) this.enabled = false; this.keys.clear(); this.left = false; if (this.right) { this.right = false; this.game.rightUp(); } }
   down(c: string) { return this.keys.has(c); }
   input(): Input {

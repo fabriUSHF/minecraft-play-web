@@ -4,7 +4,7 @@ import { after, test } from 'node:test';
 import { Accounts } from '../server/accounts.ts';
 import { openDb } from '../server/db.ts';
 
-const db = await openDb('', null), acc = new Accounts(db); after(() => db.close());
+const db = await openDb(process.env.TEST_DATABASE_URL ?? '', null), acc = new Accounts(db); after(() => db.close());
 const reg = async (n: string) => (await acc.register(n, 'secreto1')).me;
 
 test('registro, duplicados y acceso', async () => {

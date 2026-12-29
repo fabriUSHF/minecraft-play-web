@@ -14,7 +14,7 @@ import { LAYERS, T, layerData } from './textures.ts';
 const SKY: Record<Env['sky'], { top: string; low: string; sun: string; sunI: number; hemi: string; ground: string; hemiI: number; az: number; el: number; cloud: string }> = {
   day: { top: '#3f86e0', low: '#b9defb', sun: '#fff1d6', sunI: 2.5, hemi: '#cfe5ff', ground: '#8a7a5c', hemiI: 1.75, az: 0.7, el: 0.95, cloud: '#ffffff' },
   sunset: { top: '#4b4a92', low: '#ffb37a', sun: '#ffc48a', sunI: 2.5, hemi: '#e6c6d8', ground: '#7a5a50', hemiI: 1.55, az: 2.4, el: 0.42, cloud: '#ffd2b8' },
-  night: { top: '#0b1030', low: '#2b3767', sun: '#a9bfff', sunI: 0.95, hemi: '#8ea2e0', ground: '#30304a', hemiI: 1.15, az: 0.9, el: 0.85, cloud: '#3d4a7c' },
+  night: { top: '#0b1030', low: '#2b3767', sun: '#a9bfff', sunI: 0.95, hemi: '#9db0ea', ground: '#4a4a68', hemiI: 1.5, az: 0.9, el: 0.85, cloud: '#3d4a7c' },
   end: { top: '#0a0614', low: '#2a1a3e', sun: '#e6c2ff', sunI: 1.4, hemi: '#b49ad8', ground: '#3a2c4a', hemiI: 1.3, az: 0.6, el: 1, cloud: '#3a2a55' },
 };
 interface Chunk { solid?: THREE.Mesh; blend?: THREE.Mesh; dirty: boolean; cx: number; cz: number }
@@ -47,7 +47,7 @@ export class View {
     this.mats = { solid: voxelMaterial(tex, false, this.amb), blend: voxelMaterial(tex, true, this.amb) };
     this.sun.castShadow = true; const sc = this.sun.shadow.camera; sc.left = sc.bottom = -46; sc.right = sc.top = 46; sc.near = 1; sc.far = 240; this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05; this.scene.add(this.sun, this.sun.target, this.hemi, this.clouds, this.fx.mesh);
     this.skyU = { top: { value: new THREE.Color() }, low: { value: new THREE.Color() }, sunC: { value: new THREE.Color() }, dir: { value: this.sunDir }, stars: { value: 0 } };
-    this.sky = new THREE.Mesh(new THREE.BoxGeometry(400, 400, 400), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: this.skyU, vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: `varying vec3 d; uniform vec3 top, low, sunC, dir; uniform float stars; float h(vec3 p){ return fract(sin(dot(p, vec3(12.98, 78.2, 37.7))) * 43758.5); }
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: this.skyU, vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: `varying vec3 d; uniform vec3 top, low, sunC, dir; uniform float stars; float h(vec3 p){ return fract(sin(dot(p, vec3(12.98, 78.2, 37.7))) * 43758.5); }
       void main(){ vec3 n = normalize(d); vec3 c = mix(low, top, smoothstep(-0.05, 0.6, n.y)); c = mix(c, low * 0.8, smoothstep(0.0, -0.7, n.y)); vec3 r = normalize(cross(dir, vec3(0.0, 1.0, 0.0))), u = cross(r, dir); float f = dot(n, dir); vec2 q = vec2(dot(n, r), dot(n, u)); q = floor(q * 90.0 + 0.5) / 90.0; float s = max(abs(q.x), abs(q.y)); if (f > 0.0) { c += sunC * 0.28 * pow(max(f, 0.0), 24.0); if (s < 0.075) c = mix(sunC, vec3(1.0), s < 0.055 ? 0.75 : 0.25); }
       if (stars > 0.0 && n.y > 0.0 && s > 0.08) { vec3 g = floor(n * 95.0); if (h(g) > 0.9975) c += vec3(stars) * h(g + 3.0) * smoothstep(0.0, 0.3, n.y); } gl_FragColor = vec4(c, 1.0);
       #include <colorspace_fragment>
