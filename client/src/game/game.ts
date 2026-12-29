@@ -29,7 +29,7 @@ export class Game {
 
   constructor(canvas: HTMLCanvasElement, on: (m: S2C) => void) {
     this.on = on; this.view = new View(canvas); this.ctl = new Controls(canvas, this); this.net = new Net({ msg: (m) => this.msg(m), snap: (t, l) => this.snap(t, l), world: (d) => this.setWorld(d), status: (s, w) => this.onStatus(s, w) });
-    this.arm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.5), new THREE.MeshLambertMaterial()); this.view.handScene.add(this.hand); this.hand.add(this.arm);
+    this.arm = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.52, 0.13), new THREE.MeshLambertMaterial()); this.view.handScene.add(this.hand); this.hand.add(this.arm);
   }
   get held() { return this.inv[this.slot]?.[0] ?? 0; }
   get alive() { return this.hp > 0 && !this.spec; }
@@ -175,7 +175,7 @@ export class Game {
     if (!this.alive || this.loading) return; const e = this.target.ent, h = this.target.hit; this.report(true);
     if (e?.npc) { this.send({ t: 'npc', id: e.npc.id }); this.swing(); return; } if (e && e.info.kind === 'player' && this.onUse(e)) return;
     if (h && this.usable(h.id) && !(this.b.sneak && isPlaceable(this.held))) { this.send({ t: 'block', x: h.x, y: h.y, z: h.z }); this.swing(); return; }
-    if (this.tryPlace()) return; const it = itemDef(this.held); if (!it || it.kind === 'block' || it.kind === 'tool' || it.kind === 'material') return;
+    if (this.held === I.PROFILE) { dispatchEvent(new Event('mpw:profile')); return; } if (this.tryPlace()) return; const it = itemDef(this.held); if (!it || it.kind === 'block' || it.kind === 'tool' || it.kind === 'material') return;
     this.send({ t: 'use' }); if (it.kind === 'bow') { if (this.inv.some((s) => s?.[0] === I.ARROW)) { this.using = true; this.useT = 0; } } else if (it.kind === 'food') { if (this.hp < 20 || it.absorb) { this.using = true; this.useT = 0; } } else this.swing();
   }
   rightUp() { if (this.using) { this.using = false; this.report(true); this.send({ t: 'release' }); } }
@@ -188,9 +188,9 @@ export class Game {
   private handFrame(dt: number) {
     const id = this.held; if (id !== this.handId) { this.handId = id; this.handItem?.removeFromParent(); this.handItem = id ? itemMesh(id) : null; if (this.handItem) this.hand.add(this.handItem); this.inwardT = 1; this.arm.visible = !this.handItem; }
     this.inwardT = Math.max(0, this.inwardT - dt * 6); this.swingT = Math.min(1, this.swingT + dt * 3.4); const s = Math.sin(this.swingT * Math.PI), s2 = Math.sin(Math.sqrt(this.swingT) * Math.PI), bx = Math.sin(this.bob) * 0.018 * this.bobA, by = -Math.abs(Math.cos(this.bob)) * 0.018 * this.bobA, asp = Math.min(1, this.view.handCam.aspect / 1.6);
-    this.hand.position.set((0.36 + bx - s2 * 0.2) * asp, -0.3 + by + s * 0.1 - this.inwardT * 0.35, -0.62 - s * 0.12); this.hand.rotation.set(-s2 * 0.75, s2 * 0.35, 0);
-    this.arm.position.set(0.06, -0.06, 0.12); this.arm.rotation.set(0.35, 0.3, 0.1); const it = this.handItem; if (!it) return;
-    if (it.userData.flat) { it.scale.setScalar(0.42); it.position.set(0.02, 0.06, 0); it.rotation.set(0.1, -1.25, 0.25); } else { it.scale.setScalar(0.24); it.position.set(0.02, 0, 0); it.rotation.set(0.15, 0.75, 0); }
+    this.hand.position.set((0.42 + bx - s2 * 0.24) * asp, -0.3 + by + s * 0.1 - this.inwardT * 0.35, -0.62 - s * 0.12); this.hand.rotation.set(-s2 * 0.75, s2 * 0.35, 0);
+    this.arm.position.set(0.06, -0.06, 0.12); this.arm.rotation.set(Math.PI / 2 + 0.4, 0.12, -0.3); const it = this.handItem; if (!it) return;
+    if (it.userData.flat) { it.scale.setScalar(0.24); it.position.set(0.04, 0.02, 0); it.rotation.set(0.1, -1.05, 0.2); } else { it.scale.setScalar(0.17); it.position.set(0.03, 0, 0); it.rotation.set(0.15, 0.75, 0); }
     if (this.using) { const k = Math.min(1, this.useT * 3); if (id === I.BOW) { this.hand.position.x -= 0.2 * k * asp; this.hand.position.y += 0.1 * k; it.rotation.y = -1.45; it.position.z = 0.1 * Math.min(1, this.useT); } else { this.hand.position.x -= 0.3 * k * asp; this.hand.position.y += (0.12 + Math.sin(performance.now() / 45) * 0.02) * k; if (Math.random() < dt * 6) sfx('eat', undefined, 0, 0.2); if (this.useT * 0.9 > 1.35) this.using = false; } }
   }
 }

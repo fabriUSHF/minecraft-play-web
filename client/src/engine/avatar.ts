@@ -98,8 +98,8 @@ export class Avatar {
 
 /** Etiqueta de texto pixelada que siempre mira a la cámara. */
 export function textSprite(text: string, color = '#ffffff', size = 1, back = true, sub = ''): THREE.Sprite {
-  const c = document.createElement('canvas'), g = c.getContext('2d')!, px = 44, font = `${px}px "Pixelify Sans", monospace`; g.font = font; const w = Math.ceil(Math.max(g.measureText(text).width, sub ? g.measureText(sub).width * 0.55 : 0)) + 28, h = sub ? 86 : 60; c.width = w; c.height = h; g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
-  if (back) { g.fillStyle = 'rgba(12,14,22,.55)'; g.fillRect(0, 0, w, h); } g.fillStyle = 'rgba(0,0,0,.6)'; g.fillText(text, w / 2 + 3, 33); g.fillStyle = color; g.fillText(text, w / 2, 30); if (sub) { g.font = `24px "Pixelify Sans", monospace`; g.fillStyle = '#e8e2c8'; g.fillText(sub, w / 2, 66); }
+  const c = document.createElement('canvas'), g = c.getContext('2d')!, px = 44, font = `${px}px "Jersey 25", monospace`; g.font = font; const w = Math.ceil(Math.max(g.measureText(text).width, sub ? g.measureText(sub).width * 0.55 : 0)) + 28, h = sub ? 86 : 60; c.width = w; c.height = h; g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
+  if (back) { g.fillStyle = 'rgba(12,14,22,.55)'; g.fillRect(0, 0, w, h); } g.fillStyle = 'rgba(0,0,0,.6)'; g.fillText(text, w / 2 + 3, 33); g.fillStyle = color; g.fillText(text, w / 2, 30); if (sub) { g.font = `24px "Jersey 25", monospace`; g.fillStyle = '#e8e2c8'; g.fillText(sub, w / 2, 66); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: true, alphaTest: 0.02 })); s.scale.set(w / 100 * size * 0.55, h / 100 * size * 0.55, 1); return s;
 }
 export const freeSprite = (s: THREE.Sprite) => { s.removeFromParent(); s.material.map?.dispose(); s.material.dispose(); };

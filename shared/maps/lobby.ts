@@ -151,11 +151,11 @@ export function lobbyMap(): LobbyMap {
     w.set(C + x, Y, C + z, B.SLIME);
     pads.push({ p: [C + x, Y + 1, C + z], v: [Math.sign(x) * 11, 19, Math.sign(z) * 11] });
   }
-  labels.push({ x: C + 0.5, y: Y + 5.6, z: C + 9, text: 'MINECRAFT PLAY WEB', color: '#ffd1e3', size: 1.5 }, { x: C + 0.5, y: Y + 4.4, z: C + 9, text: 'Camina a un portal o pulsa M para elegir minijuego', color: '#ffffff', size: 0.6 });
+  labels.push({ x: C + 0.5, y: Y + 5.6, z: C + 9, text: 'MINECRAFT PLAY WEB', color: '#ffd1e3', size: 2 }, { x: C + 0.5, y: Y + 4.3, z: C + 9, text: 'Camina a un portal o pulsa M para elegir minijuego', color: '#ffffff', size: 1 });
 
   return {
     world: w, env: { sky: 'day', fog: 130, music: 'lobby' }, labels, npcs, chests: [], gates, dailyChest: daily, pads,
-    spawns: [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [C - 5.5 + i * 1.6, Y + 1, C + 19.5, 0]),
+    spawns: [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [C - 1.9 + (i % 4) * 1.6, Y + 1, C + 18.5 + (i >> 2) * 1.8, 0]),
     view: [C + 32, Y + 21, C + 34, 0.74, -0.28],
   };
 }
