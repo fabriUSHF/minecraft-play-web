@@ -43,7 +43,7 @@ Para programar, `npm run dev` recarga servidor y cliente y se abre en <http://lo
 
 GitHub Pages no sirve: solo entrega archivos y este juego necesita un servidor con WebSockets y base de datos. La combinación gratuita preparada es **Neon** (base de datos) y **Render** (servidor). No piden instalar nada.
 
-1. Crea una cuenta en [Neon](https://neon.com), crea un proyecto en una región europea y copia su *connection string* (empieza por `postgresql://`).
+1. Crea una cuenta en [Neon](https://neon.com), crea un proyecto en **AWS US East 1 (N. Virginia)**, la zona donde `render.yaml` pone el servidor, pulsa **Connect** y copia la cadena de conexión (empieza por `postgresql://`). Si prefieres otra zona, cambia también `region` en `render.yaml`.
 2. Pulsa el botón, entra en Render con tu cuenta de GitHub y pega esa cadena cuando te pida `DATABASE_URL`:
 
    [![Desplegar en Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/fabriUSHF/minecraft-play-web)

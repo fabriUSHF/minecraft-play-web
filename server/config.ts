@@ -2,7 +2,8 @@ const env = process.env;
 export const config = {
   port: Number(env.PORT ?? 8080),
   /** Sin DATABASE_URL se usa PGlite (Postgres embebido) en ./data: solo para desarrollo. */
-  databaseUrl: env.DATABASE_URL ?? '',
+  // Neon ofrece copiarla como `psql 'postgresql://…'`: se acepta también así.
+  databaseUrl: /postgres(?:ql)?:\/\/[^\s'"]+/.exec(env.DATABASE_URL ?? '')?.[0] ?? (env.DATABASE_URL ?? '').trim(),
   dataDir: env.DATA_DIR ?? './data/pg',
   production: env.NODE_ENV === 'production',
   /** Render, Fly y similares ponen la IP real en X-Forwarded-For. */

@@ -4,7 +4,7 @@ services:
     name: minecraft-play-web
     runtime: node
     plan: free
-    region: frankfurt
+    region: virginia # La misma zona que la base de datos (AWS US East 1).
     buildCommand: npm ci --include=dev && npm run build && npm prune --omit=dev
     startCommand: node server/main.ts
     healthCheckPath: /healthz
