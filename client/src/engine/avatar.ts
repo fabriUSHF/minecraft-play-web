@@ -3,8 +3,10 @@ import { TEAMS } from '../../../shared/modes.ts';
 import { defaultLook, type Look } from '../../../shared/cosmetics.ts';
 import { itemDef } from '../../../shared/items.ts';
 import { F } from '../../../shared/protocol.ts';
-import { grab, gripped, itemMesh } from './icons.ts';
+import { MOBS } from '../../../shared/mobs.ts';
+import { canvasTex, grab, gripped, itemMesh } from './icons.ts';
 import { PARTS, faceRect, paintSkin, type Face, type Part } from './skins.ts';
+import { tile } from './textures.ts';
 
 const SIT = 4;
 const U = 1.8 / 32; // Un píxel de piel en metros: el personaje mide 1,8 m.
@@ -43,6 +45,9 @@ const BEASTS: Record<string, { body: Bit[]; head: [pivot: [number, number, numbe
   chicken: { body: [[6, 6, 8, 0, 8, 0, '#f5f2ea'], [1.2, 4.4, 6, 3.5, 8.4, 0, '#dedacd'], [1.2, 4.4, 6, -3.5, 8.4, 0, '#dedacd'], [4, 3, 2, 0, 11, 4.4, '#e4e0d4']], head: [[0, 11, -4], [[4, 6, 3, 0, 2.4, -0.6, '#fbf9f3'], [3, 1.6, 2, 0, 2.4, -3, '#f0a02c'], [1.6, 2, 1, 0, 0.6, -2.4, '#d43a2c'], [1, 1.6, 3, 0, 6, -0.4, '#d43a2c'], [0.5, 1, 1, 2, 3.6, -1.2, '#17120f'], [0.5, 1, 1, -2, 3.6, -1.2, '#17120f']]], leg: [1.2, 5, 1.2, 0, -2.5, 0, '#e09a2a'], legs: [[1.6, 5, 0], [-1.6, 5, 0]] },
   spider: { body: [[7, 6, 7, 0, 8, 0, '#332a2c'], [11, 9, 12, 0, 9, 9, '#3f3436'], [6, 1, 7, 0, 13.6, 9, '#6b2a2a']], head: [[0, 8, -4], [[8, 7, 8, 0, 0, -3.6, '#3a3032'], [1.6, 1.6, 0.4, -2, 1, -7.7, '#e02a2a'], [1.6, 1.6, 0.4, 2, 1, -7.7, '#e02a2a'], [1, 1, 0.4, -3.2, 2.6, -7.7, '#b01a1a'], [1, 1, 0.4, 3.2, 2.6, -7.7, '#b01a1a'], [1, 2, 1, -1.4, -3.4, -7, '#161112'], [1, 2, 1, 1.4, -3.4, -7, '#161112']]], leg: [14, 1.8, 1.8, 0, 0, 0, '#2a2224'], legs: [[4, 8, -2.4], [-4, 8, -2.4], [4, 8, -0.8], [-4, 8, -0.8], [4, 8, 0.8], [-4, 8, 0.8], [4, 8, 2.4], [-4, 8, 2.4]] },
   boomer: { body: [[11, 13, 11, 0, 11, 0, '#c8382b'], [11.4, 4, 11.4, 0, 11, 0, '#e9dfc4'], [11.2, 1.2, 11.2, 0, 17.6, 0, '#8d231b'], [1.8, 1.6, 0.5, -2.6, 13.8, -5.7, '#1a1010'], [1.8, 1.6, 0.5, 2.6, 13.8, -5.7, '#1a1010'], [5, 1.4, 0.5, 0, 10.6, -5.9, '#1a1010'], [1.2, 1.4, 0.5, -2.9, 9.6, -5.9, '#1a1010'], [1.2, 1.4, 0.5, 2.9, 9.6, -5.9, '#1a1010']], head: [[0, 18, 0], [[1.2, 3.4, 1.2, 0, 1.6, 0, '#d8cfb4'], [2, 2, 2, 0, 4, 0, '#ffb03a']]], leg: [3.6, 5, 4.4, 0, -2.5, 0, '#4a2320'], legs: [[3.2, 5, -3], [-3.2, 5, -3], [3.2, 5, 3], [-3.2, 5, 3]] },
+  // Las «patas» del blaze son sus varas, en tres anillos que giran; las del ghast, sus tentáculos.
+  blaze: { body: [], head: [[0, 24, 0], [[8, 8, 8, 0, 0, 0, '#f0b429'], [8.2, 2, 8.2, 0, 3.2, 0, '#c97a16'], [2, 1.4, 0.4, -2, 0.4, -4.1, '#4a2408'], [2, 1.4, 0.4, 2, 0.4, -4.1, '#4a2408'], [4, 1, 0.4, 0, -2.4, -4.1, '#a85a10'], [8.2, 1, 8.2, 0, -3.6, 0, '#ffd86a']]], leg: [2, 7, 2, 0, 0, 0, '#ffc93a'], legs: [[10, 17, 0], [7.5, 10, 0], [5, 3, 0]] },
+  ghast: { body: [[36, 30, 36, 0, 28, 0, '#eceaea'], [36.4, 3, 36.4, 0, 41, 0, '#f8f8f8'], [36.3, 4, 36.3, 0, 14.4, 0, '#cfcaca'], [8, 2.4, 0.6, -8.5, 31, -18.1, '#7d7070'], [8, 2.4, 0.6, 8.5, 31, -18.1, '#7d7070'], [2, 6, 0.6, -10, 27, -18.1, '#b5a7a7'], [2, 6, 0.6, 10, 27, -18.1, '#b5a7a7'], [9, 3, 0.6, 0, 21.5, -18.1, '#7d7070']], head: [[0, 28, 0], []], leg: [4, 13, 4, 0, -6, 0, '#dcd8d8'], legs: [[-12, 13, -12], [0, 13, -12], [12, 13, -12], [-12, 13, 0], [0, 13, 0], [12, 13, 0], [-12, 13, 12], [0, 13, 12], [12, 13, 12]] },
 };
 /** Personaje articulado con animaciones por código. */
 export class Avatar {
@@ -55,12 +60,15 @@ export class Avatar {
   constructor(look: Look, mob?: string) {
     this.mob = mob; this.root.add(this.body);
     if (mob === 'slime') { this.slime = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.8, 0.9), new THREE.MeshLambertMaterial({ color: '#6cc24f', transparent: true, opacity: 0.8 })); this.slime.position.y = 0.4; this.slime.castShadow = true; for (const x of [-0.2, 0.2]) { const e = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.05), lambert('#1f3d16')); e.position.set(x, 0.1, -0.45); this.slime.add(e); } this.body.add(this.slime); return; }
-    const z = mob ? BEASTS[mob] : undefined;
-    if (z) { const put = (g: THREE.Object3D, l: Bit[]) => { for (const [w, h, d, x, y, q, c] of l) { const m = box(w, h, d, c, x, y, q); g.add(m); this.skins.push(m.material as THREE.MeshLambertMaterial); } }; put(this.body, z.body); this.head.position.set(...(z.head[0].map((v) => v * U) as [number, number, number])); put(this.head, z.head[1]); this.body.add(this.head); z.legs.forEach((p, i) => { const g = new THREE.Group(); g.position.set(p[0] * U, p[1] * U, p[2] * U); if (mob === 'spider') { const s = Math.sign(p[0]), k = new THREE.Group(); put(k, [[z.leg[0], z.leg[1], z.leg[2], s * 7, 0, 0, z.leg[6]]]); k.rotation.z = -s * 0.55; g.add(k); g.rotation.y = -s * (Math.floor(i / 2) - 1.5) * 0.42; g.userData.y = g.rotation.y; } else put(g, [z.leg]); this.body.add(g); this.legs.push(g); }); this.beast = true; return; }
+    if (mob === 'magma') { this.hot = true; this.slime = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.8, 0.9), lambert('#ffffff')); (this.slime.material as THREE.MeshLambertMaterial).map = canvasTex(tile('magma')); this.slime.position.y = 0.4; this.slime.castShadow = true; for (const x of [-0.2, 0.2]) { const e = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.13, 0.05), new THREE.MeshBasicMaterial({ color: '#ffd24a' })); e.position.set(x, 0.12, -0.45); this.slime.add(e); } this.body.add(this.slime); return; }
+    const z = mob ? BEASTS[mob] : undefined; this.hot = mob === 'blaze' || mob === 'ghast';
+    if (z) { const put = (g: THREE.Object3D, l: Bit[]) => { for (const [w, h, d, x, y, q, c] of l) { const m = box(w, h, d, c, x, y, q); g.add(m); this.skins.push(m.material as THREE.MeshLambertMaterial); } }; put(this.body, z.body); this.head.position.set(...(z.head[0].map((v) => v * U) as [number, number, number])); put(this.head, z.head[1]); this.body.add(this.head); z.legs.forEach((p, i) => { const g = new THREE.Group(); if (mob === 'blaze') { g.position.y = p[1] * U; for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; put(g, [[z.leg[0], z.leg[1], z.leg[2], Math.cos(a) * p[0], 0, Math.sin(a) * p[0], z.leg[6]]]); } this.body.add(g); this.legs.push(g); return; } g.position.set(p[0] * U, p[1] * U, p[2] * U); if (mob === 'spider') { const s = Math.sign(p[0]), k = new THREE.Group(); put(k, [[z.leg[0], z.leg[1], z.leg[2], s * 7, 0, 0, z.leg[6]]]); k.rotation.z = -s * 0.55; g.add(k); g.rotation.y = -s * (Math.floor(i / 2) - 1.5) * 0.42; g.userData.y = g.rotation.y; } else put(g, [z.leg]); this.body.add(g); this.legs.push(g); }); this.beast = true; if (this.hot) this.ember(); return; }
     const part = (g: THREE.Group, p: Part, x: number, y: number, cy: number) => { const m = new THREE.Mesh(geos[p], this.mat); m.position.y = cy * U; m.castShadow = true; g.add(m); g.position.set(x * U, y * U, 0); this.body.add(g); return m; };
     part(this.head, 'head', 0, 24, 4); const t = new THREE.Group(); this.torso = part(t, 'body', 0, 12, 6); part(this.armR, 'arm', 6, 22, -4); part(this.armL, 'arm', -6, 22, -4); part(this.legR, 'leg', 2, 12, -6); part(this.legL, 'leg', -2, 12, -6);
     this.hand.position.set(0, -9 * U, -1 * U); this.armR.add(this.hand); this.setLook(mob === 'skeleton' ? { ...defaultLook(), skin: 'skeleton' } : look);
   }
+  /** El blaze brilla con luz propia. */
+  private ember() { if (this.mob === 'blaze') for (const m of this.skins) m.emissive.copy(m.color).multiplyScalar(0.75); }
   setLook(look: Look) {
     const t = new THREE.CanvasTexture(paintSkin(look, this.mob)); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace; this.mat.map?.dispose(); this.mat.map = t; this.mat.needsUpdate = true;
     for (const d of this.deco) d.removeFromParent(); this.deco = []; this.capeM = null; if (this.mob) return;
@@ -72,8 +80,8 @@ export class Avatar {
     const mat = new THREE.MeshLambertMaterial({ color: it.pal[1] }), add = (g: THREE.Object3D, w: number, h: number, d: number, y: number, c = mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w * U, h * U, d * U), c); m.position.y = y * U; g.add(m); this.armorM.push(m); };
     const dark = new THREE.MeshLambertMaterial({ color: it.pal[2] }); add(this.torso.parent!, 9, 9, 5, 7.8); add(this.torso.parent!, 9.1, 1.4, 5.1, 3, dark); add(this.head, 9, 3, 9, 7); for (const a of [this.armR, this.armL]) add(a, 5, 4.4, 5, 0.2); for (const l of [this.legR, this.legL]) { add(l, 4.7, 5, 4.7, -3, dark); add(l, 4.8, 3.6, 4.8, -10.3); }
   }
-  setHeld(id: number) {
-    if (id === this.heldId) return; this.heldId = id; this.held?.removeFromParent(); this.held = id ? itemMesh(id) : null; if (!this.held) return;
+  setHeld(id: number, magic = false) {
+    if (id === this.heldId && magic === this.magic) return; this.heldId = id; this.magic = magic; this.held?.removeFromParent(); this.held = id ? itemMesh(id, magic) : null; if (!this.held) return;
     const H = Math.PI / 2; this.held.castShadow = true;
     if (itemDef(id)?.kind === 'bow') grab(this.held, 0.8, [0, H, -Math.PI / 4], [0.14, 0.14, 0], [0, 0, 0]); // Cuerda en vertical y curva hacia delante.
     else if (gripped(id)) grab(this.held, 0.82, [0, H, -0.42], [-0.27, -0.27, 0], [0, 0, 0]); // El puño cierra sobre el mango; la hoja apunta adelante y arriba.
@@ -94,15 +102,25 @@ export class Avatar {
   revive() { this.deadT = -1; this.body.rotation.z = 0; this.root.visible = true; }
   get dead() { return this.deadT >= 0; }
 
+  /** Llamas alrededor del cuerpo mientras arde. */
+  private burn(on: boolean) {
+    if (on && !this.flame) { const i = MOBS[this.mob ?? ''], w = (i?.w ?? 0.36) * 2.7, h = (i?.h ?? 1.8) * 1.05, mat = new THREE.MeshBasicMaterial({ map: canvasTex(tile('fire')), transparent: true, alphaTest: 0.3, side: THREE.DoubleSide }); this.flame = new THREE.Group(); for (const a of [0.78, -0.78]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); m.position.y = h / 2; m.rotation.y = a; this.flame.add(m); } this.root.add(this.flame); }
+    if (this.flame) { this.flame.visible = on; if (on) this.flame.scale.set(Math.floor(performance.now() / 90) % 2 ? 1 : -1, 0.92 + Math.sin(performance.now() / 70) * 0.1, 1); }
+  }
+  private flame: THREE.Group | null = null; private hot = false; private magic = false;
   /** @param speed velocidad horizontal en m/s */
   update(dt: number, yaw: number, pitch: number, speed: number, flags: number) {
-    if (this.hurtT > 0) { this.hurtT -= dt; const k = this.hurtT > 0 ? 0.55 : 0; this.mat.emissive.setRGB(k, 0, 0); for (const m of this.skins) m.emissive.setRGB(k, 0, 0); if (this.slime) (this.slime.material as THREE.MeshLambertMaterial).emissive.setRGB(k, 0, 0); }
+    if (this.hurtT > 0) { this.hurtT -= dt; const k = this.hurtT > 0 ? 0.55 : 0; this.mat.emissive.setRGB(k, 0, 0); for (const m of this.skins) m.emissive.setRGB(k, 0, 0); if (!k && this.hot) this.ember(); if (this.slime) (this.slime.material as THREE.MeshLambertMaterial).emissive.setRGB(k, 0, 0); }
+    this.burn(!!(flags & F.FIRE) && this.deadT < 0);
     if (this.deadT >= 0) { this.deadT += dt; this.body.rotation.z = Math.min(1, this.deadT * 3) * Math.PI / 2; if (this.deadT > 1) this.root.visible = false; return; }
     this.amp += (Math.min(1, speed / 4.5) - this.amp) * Math.min(1, dt * 10); this.phase += dt * Math.min(speed, 7) * 2.3;
     const w = Math.sin(this.phase) * this.amp, air = !(flags & F.GROUND);
     if (this.slime) { this.root.rotation.y = yaw; const q = air ? 1.15 : 1 - this.amp * 0.12; this.slime.scale.set(1 / Math.sqrt(q), q, 1 / Math.sqrt(q)); this.slime.position.y = 0.4 * q; return; }
     if (this.beast) {
-      this.root.rotation.y = yaw; const sp = this.mob === 'spider'; this.legs.forEach((g, i) => { const k = (i + (i >> 1)) % 2 ? 1 : -1; if (sp) { g.rotation.y = g.userData.y + w * 0.5 * k; g.rotation.z = Math.abs(Math.cos(this.phase + i)) * this.amp * 0.2 * (i % 2 ? -1 : 1); } else g.rotation.x = w * 0.75 * k; });
+      this.root.rotation.y = yaw; const n0 = performance.now() / 1000;
+      if (this.mob === 'blaze') { this.legs.forEach((g, i) => { g.rotation.y = n0 * (i % 2 ? -2.2 : 2.2) + i; g.position.y = [17, 10, 3][i]! * U + Math.sin(n0 * 3 + i * 2) * 0.05; }); this.head.rotation.x = pitch; this.swingT = 1; return; }
+      if (this.mob === 'ghast') { this.legs.forEach((g, i) => { g.rotation.x = Math.sin(n0 * 2 + i * 1.3) * 0.22; g.scale.y = 0.75 + ((i * 7) % 5) * 0.12; }); this.body.position.y = Math.sin(n0 * 1.2 + this.root.id) * 0.12; this.swingT = 1; return; }
+      const sp = this.mob === 'spider'; this.legs.forEach((g, i) => { const k = (i + (i >> 1)) % 2 ? 1 : -1; if (sp) { g.rotation.y = g.userData.y + w * 0.5 * k; g.rotation.z = Math.abs(Math.cos(this.phase + i)) * this.amp * 0.2 * (i % 2 ? -1 : 1); } else g.rotation.x = w * 0.75 * k; });
       if (this.mob === 'chicken' && air) this.body.position.y = Math.abs(Math.sin(performance.now() / 60)) * 0.04; else if (!sp && this.mob !== 'boomer') { const n = performance.now() / 1000 + this.root.id; this.head.rotation.x = this.amp < 0.1 && Math.sin(n * 0.35) > 0.55 ? -0.7 : 0; this.head.rotation.y = Math.sin(n * 0.6) * 0.25 * (1 - this.amp); }
       if (this.mob === 'boomer') { const on = !!(flags & F.USING), q = on ? 1 + Math.sin(performance.now() / 45) * 0.06 + 0.06 : 1; this.body.scale.setScalar(q); if (this.hurtT <= 0) { const f = on && Math.floor(performance.now() / 110) % 2 ? 0.6 : 0; for (const m of this.skins) m.emissive.setScalar(f); } }
       if (this.swingT < 1) { this.swingT += dt * 4; this.head.rotation.x = -Math.sin(Math.min(1, this.swingT) * Math.PI) * 0.6; } return;
@@ -126,7 +144,7 @@ export class Avatar {
     this.armR.rotation.set(rx, ry, rz, 'YXZ'); this.armL.rotation.set(lx, 0, lz, 'YXZ'); if (this.capeM) this.capeM.rotation.x = -0.1 - Math.min(1.1, speed * 0.14) - s * 0.3 - this.sitA * 0.5 + Math.sin(this.phase * 0.8) * 0.05 * this.amp;
   }
   /** Oscurece la figura según la luz del sitio en el que está. */
-  shade(k: number) { if (Math.abs(k - this.lit) < 0.02) return; this.lit += (k - this.lit) * 0.25; this.mat.color.setScalar(this.lit); for (const m of this.skins) { m.userData.c ??= m.color.clone(); m.color.copy(m.userData.c).multiplyScalar(this.lit); } if (this.slime) (this.slime.material as THREE.MeshLambertMaterial).color.setScalar(this.lit); }
+  shade(k: number) { if (this.hot) return; if (Math.abs(k - this.lit) < 0.02) return; this.lit += (k - this.lit) * 0.25; this.mat.color.setScalar(this.lit); for (const m of this.skins) { m.userData.c ??= m.color.clone(); m.color.copy(m.userData.c).multiplyScalar(this.lit); } if (this.slime) (this.slime.material as THREE.MeshLambertMaterial).color.setScalar(this.lit); }
   private lit = 1;
   dispose() { this.root.removeFromParent(); this.mat.map?.dispose(); this.mat.dispose(); }
 }

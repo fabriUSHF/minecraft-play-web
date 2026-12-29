@@ -40,8 +40,8 @@ export const MODES: ModeInfo[] = [
     how: ['Rompe el bloque central: siempre vuelve a aparecer', 'Cada fase trae bloques, cofres y criaturas nuevas', 'Amplía tu isla y fabrica herramientas (E)', 'Completa las 6 fases para ganar'],
     variants: [{ id: 'coop', name: 'Cooperativo' }, { id: 'race', name: 'Competitivo' }] },
   { id: 'solo', name: 'Supervivencia', tag: 'En solitario', min: 1, max: 1, color: '#4c7a3a', accent: '#c8f0a0', block: 'diamond_ore',
-    desc: 'Tu propio mundo: bosques, desiertos, montañas y cuevas para ti. Se guarda solo.',
-    how: ['Tala, fabrica una mesa de trabajo y hazte un pico', 'Haz un refugio con luz: de noche salen monstruos', 'Come para recuperar vida; cultiva trigo y cuida tu despensa', 'Baja a las cuevas: hierro, oro y diamantes'] },
+    desc: 'Tu propio mundo, con cuevas, encantamientos y un Nether al otro lado del portal. Se guarda solo.',
+    how: ['Tala, fabrica una mesa de trabajo y hazte un pico', 'Haz un refugio con luz: de noche salen monstruos', 'Come para recuperar vida; cultiva trigo y cuida tu despensa', 'Baja a las cuevas a por hierro, diamantes y lapislázuli para encantar', 'Enciende un marco de obsidiana con el mechero para ir al Nether'] },
 ];
 export const modeInfo = (id: string) => MODES.find((m) => m.id === id);
 export const isGame = (id: unknown): id is GameId => typeof id === 'string' && MODES.some((m) => m.id === id);

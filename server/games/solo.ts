@@ -215,7 +215,7 @@ export class Solo extends Room {
   override ignite(p: Player, sec: number) { p.fire = Math.max(p.fire, this.now + sec * 1000 * (1 - levelOn(p.armorX, 'fprot') * 0.15)); this.sendHp(p); }
   private kindle(p: P3) { const under = this.world.get(p[0], p[1] - 1, p[2]); if (under !== B.NETHERRACK && under !== B.MAGMA && under !== B.SOUL_SAND) this.fires.set(key(...p), { p, at: this.now + 5000 + roll(6000) }); }
   /** Un rato quieto dentro del portal lleva al otro mundo. Al llegar hay que salir de él para volver a usarlo. */
-  private gate(p: Player): boolean { if (!p.alive || p.away) return false; const x = Math.floor(p.x), z = Math.floor(p.z), y = Math.floor(p.y + 0.2), inside = isPortal(this.world.get(x, y, z)) || isPortal(this.world.get(x, y + 1, z)); if (!inside) { p.d.gate = 0; p.d.lock = false; return false; } if (p.d.lock) return false; if (!p.d.gate) { p.d.gate = this.now; this.snd('hum', p); } if (this.now - p.d.gate < GATE) return false; this.travel(p); return true; }
+  private gate(p: Player): boolean { if (!p.alive || p.away) return false; const x = Math.floor(p.x), z = Math.floor(p.z), y = Math.floor(p.y + 0.2), inside = isPortal(this.world.get(x, y, z)) || isPortal(this.world.get(x, y + 1, z)); if (!inside) { p.d.gate = 0; p.d.lock = false; return false; } if (p.d.lock) return false; if (!p.d.gate) { p.d.gate = this.now; this.snd('hum', p); p.send({ t: 'bar', text: 'Quédate dentro para cruzar' }); } if (this.now - p.d.gate < GATE) return false; this.travel(p); return true; }
   override hungry(p: Player) { return p.food < 20; }
   override fed(p: Player, n: number) { p.food = Math.min(20, p.food + n); p.sat = Math.min(p.food, p.sat + n * 0.7); return true; }
   override onHit(p: Player) { p.tired += 0.1; }

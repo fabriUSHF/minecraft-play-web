@@ -20,7 +20,7 @@ export type C2S =
   | { t: 'use' } | { t: 'release' } | { t: 'djump' }
   | { t: 'block'; x: number; y: number; z: number }
   | { t: 'npc'; id: string }
-  | { t: 'inv'; op: 'move' | 'quick' | 'drop' | 'creative' | 'half'; from?: InvSpace; a?: number; to?: InvSpace; b?: number; all?: boolean; item?: number }
+  | { t: 'inv'; op: 'move' | 'quick' | 'drop' | 'creative' | 'half' | 'strip'; from?: InvSpace; a?: number; to?: InvSpace; b?: number; all?: boolean; item?: number }
   | { t: 'close' } | { t: 'craft'; i: number } | { t: 'enchant'; i: number } | { t: 'buy'; i: number } | { t: 'vote'; n: number }
   | { t: 'emote'; k: number } | { t: 'spec'; d: number } | { t: 'pause'; on: boolean }
   | { t: 'friend'; op: 'add' | 'accept' | 'decline' | 'remove'; name: string }

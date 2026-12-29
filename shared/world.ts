@@ -98,7 +98,7 @@ export function raycast(w: World, ox: number, oy: number, oz: number, dx: number
     const id = w.get(x, y, z), b = BLOCKS[id]!;
     if (id && b.shape !== 'none' && (LIQ[id] ? wet && !SPILL[id] : BASE[id] !== B.PORTAL) && (!solidOnly || b.solid)) {
       if (b.shape === 'box' || b.shape === 'cross') {
-        const q = b.shape === 'cross' ? CROSS : b.box;
+        const q = b.shape === 'cross' ? CROSS : b.hit ?? b.box;
         const h = rayBox(ox, oy, oz, dx, dy, dz, x + q[0], y + q[1], z + q[2], x + q[3], y + q[4], z + q[5]);
         if (h && h.t <= max) return { x, y, z, nx: h.nx, ny: h.ny, nz: h.nz, dist: h.t, id };
       } else return { x, y, z, nx, ny, nz, dist: t, id };

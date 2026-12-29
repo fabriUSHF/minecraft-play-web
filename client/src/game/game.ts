@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { B, BASE, BLOCKS, isBed, toward } from '../../../shared/blocks.ts';
+import { B, BASE, BLOCKS, LIQ, isBed, toward } from '../../../shared/blocks.ts';
 import { I, digTime, isPlaceable, itemDef, type Slot } from '../../../shared/items.ts';
+import { enchanted, levelOn, type Extra } from '../../../shared/enchants.ts';
 import { EYE, EYE_SNEAK, HEIGHT, WIDTH, bodyCollides, lookDir, newBody, step } from '../../../shared/physics.ts';
 import { MOBS } from '../../../shared/mobs.ts';
 import { F, type C2S, type EntInfo, type Me, type NpcInfo, type RoomInfo, type RoomState, type S2C, type Snap } from '../../../shared/protocol.ts';
@@ -23,10 +24,10 @@ export interface Target { hit: Hit | null; ent: Ent | null }
 export class Game {
   readonly view: View; readonly net: Net; readonly ctl: Controls; readonly on: (m: S2C) => void; onLoaded: () => void = () => {}; onStatus: (s: 'open' | 'lost' | 'closed', why?: string) => void = () => {}; onUse: (e: Ent) => boolean = () => false;
   me: Me | null = null; room: RoomInfo | null = null; world: World | null = null; state: RoomState = 'open'; ents = new Map<number, Ent>(); npcs: Ent[] = [];
-  b = newBody(); inv: Slot[] = Array(36).fill(null); armor = 0; slot = 0; hp = 20; food = -1; private clock = { v: 0, len: 720, at: 0 }; caps = { fly: false, build: false, pvp: false, creative: false, djump: 0 }; spec = false; self: Avatar | null = null;
+  b = newBody(); inv: Slot[] = Array(36).fill(null); armor = 0; armorX: Extra | undefined; /** Nivel de experiencia (−1 si el modo no lo usa) y avance hasta el siguiente. */ lv = -1; xp = 0; fire = false; slot = 0; hp = 20; food = -1; private clock = { v: 0, len: 720, at: 0 }; caps = { fly: false, build: false, pvp: false, creative: false, djump: 0 }; spec = false; self: Avatar | null = null;
   private hop = false; /** La cámara se ha girado sola para enseñar un gesto. */ private selfie = false; private low = 0; persp = 0; target: Target = { hit: null, ent: null }; loading = true;
   private seq = 0; private acc = 0; private sent = 0; private lastSent = ''; private off: number | null = null; private using = false; private useT = 0; private dig: { x: number; y: number; z: number; t: number; need: number; hitT: number } | null = null; private digCool = 0; private placeCool = 0; private walked = 0; private bob = 0; private bobA = 0; private eye = EYE; private yOff = 0; private wasGround = true; private fallV = 0; private swingT = 1; private shake = 0; private runT = 0;
-  private hand = new THREE.Group(); private handItem: THREE.Object3D | null = null; private handId = -1; private arm: THREE.Mesh; private trailT = 0; private pingT = 0; private inwardT = 0;
+  private hand = new THREE.Group(); private handItem: THREE.Object3D | null = null; private handId = -1; private handMagic = false; private arm: THREE.Mesh; private trailT = 0; private pingT = 0; private inwardT = 0;
   private prev = { x: 0, y: 0, z: 0 };
 
   constructor(canvas: HTMLCanvasElement, on: (m: S2C) => void) {
@@ -52,8 +53,8 @@ export class Game {
       case 'set': this.view.setBlocks(m.b); this.unstick(); break;
       case 'tp': { this.seq = m.seq; const far = Math.hypot(m.x - this.b.x, m.y - this.b.y, m.z - this.b.z) > 3; Object.assign(this.b, { x: m.x, y: m.y, z: m.z, vx: 0, vy: 0, vz: 0 }); if (m.yaw !== undefined) this.ctl.yaw = m.yaw; if (m.pitch !== undefined) this.ctl.pitch = m.pitch; this.prev = { x: m.x, y: m.y, z: m.z }; this.acc = 0; if (far) { this.dig = null; this.yOff = 0; } this.fallV = 0; this.lastSent = ''; break; }
       case 'vel': this.b.vx = m.x; this.b.vy = m.y; this.b.vz = m.z; this.b.ground = false; break;
-      case 'inv': this.inv = m.s; this.armor = m.armor; this.self?.setArmor(m.armor); break;
-      case 'hp': if (m.hurt) { this.shake = 0.3; sfx('hurt'); this.self?.hurt(); } this.hp = m.hp; this.food = m.food ?? -1; break;
+      case 'inv': this.inv = m.s; this.armor = m.armor; this.armorX = m.ax; this.self?.setArmor(m.armor); break;
+      case 'hp': if (m.hurt) { this.shake = 0.3; sfx('hurt'); this.self?.hurt(); } this.hp = m.hp; this.food = m.food ?? -1; this.fire = !!m.fire; this.lv = m.lv ?? -1; this.xp = m.xp ?? 0; break;
       case 'time': this.clock = { v: m.v, len: m.len, at: performance.now() }; break;
       case 'caps': this.caps = m; if (!m.fly) this.b.fly = false; if (m.creative) this.b.fly = false; break;
       case 'spectate': this.spec = m.on; if (m.on) this.b.fly = true; else { this.b.fly = false; this.self?.revive(); } break;
@@ -63,7 +64,7 @@ export class Game {
       case 'emote': { if (m.id === this.room?.you) { this.self?.emote(m.k); if (!this.persp && this.self?.emoting) { this.persp = 2; this.selfie = true; } } else this.ents.get(m.id)?.av.emote(m.k); break; }
       case 'fx': this.effect(m.k, m.x, m.y, m.z, m.d ?? 0); break;
       case 'snd': sfx(m.k); break;
-      case 'shot': this.view.shot(m.id, m.k, new THREE.Vector3(m.x, m.y, m.z), new THREE.Vector3(m.vx, m.vy, m.vz)); sfx(m.k === 'arrow' ? 'bow' : m.k === 'tnt' ? 'tnt' : 'throw', m); break;
+      case 'shot': this.view.shot(m.id, m.k, new THREE.Vector3(m.x, m.y, m.z), new THREE.Vector3(m.vx, m.vy, m.vz)); sfx(m.k === 'arrow' ? 'bow' : m.k === 'tnt' ? 'tnt' : m.k === 'ember' || m.k === 'fireball' ? 'ignite' : 'throw', m); break;
       case 'unshot': this.view.unshot(m.id); break;
       case 'drop': this.view.drop(m.d); break;
       case 'undrop': { const by = m.by; this.view.undrop(m.id, by === undefined ? undefined : () => (by === this.room?.you ? new THREE.Vector3(this.b.x, this.b.y + 0.8, this.b.z) : this.ents.has(by) ? new THREE.Vector3(this.ents.get(by)!.x, this.ents.get(by)!.y + 0.8, this.ents.get(by)!.z) : null)); break; }
@@ -74,7 +75,8 @@ export class Game {
     this.on(m);
   }
   private enter(r: RoomInfo) {
-    this.loading = true; this.room = r; this.state = r.state; this.world = null; for (const id of [...this.ents.keys()]) this.drop(id); for (const n of this.npcs) this.free(n); this.npcs = []; this.view.unload(); this.off = null; this.spec = false; this.dig = null; this.using = false; this.hp = 20; this.food = -1; this.inv = Array(36).fill(null); this.slot = 0; this.b.fly = false;
+    const same = this.room?.id === r.id && r.mode === 'solo'; // Cruzar un portal no cambia lo que se lleva en la mano.
+    this.loading = true; this.room = r; this.state = r.state; this.world = null; for (const id of [...this.ents.keys()]) this.drop(id); for (const n of this.npcs) this.free(n); this.npcs = []; this.view.unload(); this.off = null; this.spec = false; this.dig = null; this.using = false; this.hp = 20; this.food = -1; if (!same) { this.inv = Array(36).fill(null); this.slot = 0; this.armorX = undefined; this.lv = -1; } this.fire = false; this.b.fly = false;
     this.self?.dispose(); const mine = r.ents.find((e) => e.id === r.you); this.self = new Avatar(mine?.look ?? this.me?.look ?? defaultLook()); this.self.setArmor(mine?.armor ?? 0); this.view.scene.add(this.self.root);
     for (const e of r.ents) if (e.id !== r.you) this.add(e);
     for (const n of r.npcs) { const e = this.make({ id: -1, name: n.name, kind: 'npc', look: n.look, x: n.x, y: n.y, z: n.z, yaw: n.yaw }); e.npc = n; e.flags = F.GROUND; this.retag(e); this.npcs.push(e); }
@@ -111,17 +113,18 @@ export class Game {
     const pv = this.spec ? 0 : this.persp, yaw = c.yaw + (pv === 2 ? Math.PI : 0), pitch = pv === 2 ? -c.pitch : c.pitch, d = lookDir(yaw, pitch);
     if (pv) { const h = raycast(w, ex, ey, ez, -d[0], -d[1], -d[2], 4.2, true), k = (h ? h.dist : 4.2) - 0.25; ex -= d[0] * k; ey -= d[1] * k; ez -= d[2] * k; } else { ex += Math.cos(c.yaw) * Math.sin(this.bob) * 0.03 * this.bobA; ez -= Math.sin(c.yaw) * Math.sin(this.bob) * 0.03 * this.bobA; }
     cam.position.set(ex, ey, ez); cam.rotation.set(pitch, yaw, roll, 'YXZ'); const fov = this.view.fov() + (sp > 5.2 && !b.fly ? 5 : 0) - (this.using && this.held === I.BOW ? 12 * Math.min(1, this.useT) : 0); if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 9); cam.updateProjectionMatrix(); }
-    if (this.room.env.cycle) this.view.daytime(this.time); listener(ex, ey, ez, c.yaw); this.entities(dt); if (this.self) { const s = this.self; s.root.position.set(x, y, z); s.root.visible = pv > 0 && !(s.dead && this.hp > 0); s.setHeld(this.held); s.update(dt, c.yaw, c.pitch, sp, this.flags()); }
+    if (this.room.env.cycle) this.view.daytime(this.time); listener(ex, ey, ez, c.yaw); this.entities(dt); if (this.self) { const s = this.self; s.root.position.set(x, y, z); s.root.visible = pv > 0 && !(s.dead && this.hp > 0); s.setHeld(this.held, enchanted(this.inv[this.slot])); s.update(dt, c.yaw, c.pitch, sp, this.flags() | (this.fire ? F.FIRE : 0)); }
     this.actions(dt); this.handFrame(dt); this.view.frame(dt, pv === 0 && this.alive);
   }
   private flags() { const b = this.b, c = this.ctl; return (b.sneak ? F.SNEAK : 0) | (c.sprinting ? F.SPRINT : 0) | (b.ground ? F.GROUND : 0) | (b.fly ? F.FLY : 0) | (this.using ? F.USING : 0); }
   private tick(dt: number) {
     const b = this.b, w = this.world!, c = this.ctl; this.prev = { x: b.x, y: b.y, z: b.z }; const inp = c.input(); if (this.hop) { inp.jump = true; this.hop = false; } if (this.using) { inp.sprint = false; if (!b.fly && b.ground) { inp.fwd *= 0.999; } }
-    const y0 = b.y, g0 = b.ground;
+    const y0 = b.y, g0 = b.ground, wet0 = b.water, fall0 = b.vy;
     if (this.spec) { b.fly = true; const v = lookDir(c.yaw, c.pitch), s = inp.sprint ? 22 : 13, tx = (v[0] * inp.fwd + Math.cos(c.yaw) * inp.side) * s, tz = (v[2] * inp.fwd - Math.sin(c.yaw) * inp.side) * s, ty = (v[1] * inp.fwd + (inp.jump ? 1 : 0) - (inp.sneak ? 1 : 0)) * s, k = 1 - Math.exp(-dt * 8); b.vx += (tx - b.vx) * k; b.vy += (ty - b.vy) * k; b.vz += (tz - b.vz) * k; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; this.report(); return; }
     if (this.hp <= 0) { this.report(); return; }
     if (b.vy < this.fallV) this.fallV = b.vy; const wasV = this.fallV; step(w, b, inp, dt, this.using && !b.fly ? 0.45 : 1);
     if (autoHop() && b.ground && (inp.fwd || inp.side) && !b.sneak && !b.fly && Math.hypot(b.x - this.prev.x, b.z - this.prev.z) < 0.02) { const l = Math.hypot(inp.fwd, inp.side), s = Math.sin(inp.yaw), k = Math.cos(inp.yaw), ax = Math.floor(b.x + (-s * inp.fwd + k * inp.side) / l * 0.7), az = Math.floor(b.z + (-k * inp.fwd - s * inp.side) / l * 0.7), fy = Math.floor(b.y + 0.05); this.hop = w.solid(ax, fy, az) && !w.solid(ax, fy + 1, az) && !w.solid(ax, fy + 2, az) && !w.solid(Math.floor(b.x), fy + 2, Math.floor(b.z)); }
+    if (b.water && !wet0 && fall0 < -4) { sfx('splash', undefined, 0, Math.min(0.7, -fall0 / 22)); this.view.fx.burst('splash', b.x, b.y + 0.4, b.z); }
     if (g0 && b.vy > 5 && inp.jump) sfx('jump', undefined, 0, 0.3); if (b.ground && g0 && b.y > y0 + 0.1) this.yOff -= b.y - y0;
     if (b.ground && !this.wasGround) { if (wasV < -11) sfx('land', undefined, 0, Math.min(0.8, -wasV / 40)); this.fallV = 0; } if (b.ground) this.fallV = 0; this.wasGround = b.ground;
     if (b.ground && !b.sneak) { this.walked += Math.hypot(b.x - this.prev.x, b.z - this.prev.z); if (this.walked > 2.1) { this.walked = 0; const id = b.under; if (id) blockSound('step', BLOCKS[id]!.sound); } }
@@ -150,18 +153,20 @@ export class Game {
   // ------------------------------------------------------------ Acciones
   private pick() {
     const w = this.world!, b = this.b, c = this.ctl, d = lookDir(c.yaw, c.pitch), ey = b.y + (b.sneak ? EYE_SNEAK : EYE), hit = raycast(w, b.x, ey, b.z, ...d, this.caps.creative ? 5.4 : 4.7); let best = Math.min(3.35, hit?.dist ?? 99), ent: Ent | null = null;
-    const test = (e: Ent, r = best) => { if (e.av.dead || e.flags & F.HIDDEN) return; const h = MOBS[e.info.mob ?? '']?.h ?? HEIGHT, q = rayBox(b.x, ey, b.z, ...d, e.x - 0.36, e.y, e.z - 0.36, e.x + 0.36, e.y + h + 0.1, e.z + 0.36); if (q && q.t < r) { best = q.t; ent = e; } };
+    const test = (e: Ent, r = best) => { if (e.av.dead || e.flags & F.HIDDEN) return; const i = MOBS[e.info.mob ?? ''], h = i?.h ?? HEIGHT, r0 = i?.w ?? 0.36, q = rayBox(b.x, ey, b.z, ...d, e.x - r0, e.y, e.z - r0, e.x + r0, e.y + h + 0.1, e.z + r0); if (q && q.t < r) { best = q.t; ent = e; } };
     if (!this.spec) { for (const e of this.ents.values()) test(e); for (const n of this.npcs) test(n, Math.min(hit?.dist ?? 99, ent ? best : 5.5)); } this.target = { hit, ent };
   }
   private canEdit() { return this.alive && this.caps.build && (this.state === 'playing' || this.state === 'open'); }
   private swing() { if (this.swingT > 0.55) { this.swingT = 0; this.self?.swing(); } }
   private actions(dt: number) {
     this.pick(); const c = this.ctl, h = this.target.hit, w = this.world!; this.digCool -= dt; this.placeCool -= dt; if (this.using) this.useT += dt / 0.9;
-    const edit = this.canEdit(); if (h && this.alive && (edit || this.usable(h.id))) this.view.select(h.x, h.y, h.z, h.id, this.dig ? this.dig.t / this.dig.need : 0); else this.view.select(0, 0, 0, 0);
+    // Con el cubo vacío se señala el líquido que se puede recoger.
+    const b = this.b, dip = this.alive && this.held === I.BUCKET ? raycast(w, b.x, b.y + (b.sneak ? EYE_SNEAK : EYE), b.z, ...lookDir(c.yaw, c.pitch), 4.7, false, true) : null;
+    const edit = this.canEdit(); if (dip && LIQ[dip.id]) this.view.select(dip.x, dip.y, dip.z, dip.id); else if (h && this.alive && (edit || this.usable(h.id))) this.view.select(h.x, h.y, h.z, h.id, this.dig ? this.dig.t / this.dig.need : 0); else this.view.select(0, 0, 0, 0);
     if (!this.alive) { this.dig = null; return; }
     // Romper manteniendo pulsado.
     const e = this.target.ent; if (c.left && edit && h && !e) {
-      const need = this.caps.creative ? 0 : digTime(h.id, this.held); const d = this.dig;
+      const need = this.caps.creative ? 0 : digTime(h.id, this.held, levelOn(this.inv[this.slot]?.[2], 'eff')); const d = this.dig;
       if (d && (d.x !== h.x || d.y !== h.y || d.z !== h.z)) { this.dig = null; this.send({ t: 'dig', s: 2, x: 0, y: 0, z: 0 }); }
       if (Number.isFinite(need) && this.digCool <= 0) {
         if (need === 0) { this.report(true); this.finishDig(h, w); this.digCool = this.caps.creative ? 0.22 : 0.14; }
@@ -173,13 +178,13 @@ export class Game {
   }
   private finishDig(h: Hit, w: World) { this.report(true); this.send({ t: 'dig', s: 1, x: h.x, y: h.y, z: h.z }); this.swing(); if (this.room?.mode === 'oneblock') return; const id = w.get(h.x, h.y, h.z); this.view.setBlocks([h.x, h.y, h.z, 0]); this.view.fx.block(id, h.x + 0.5, h.y + 0.5, h.z + 0.5); blockSound('break', BLOCKS[id]!.sound, { x: h.x + 0.5, y: h.y + 0.5, z: h.z + 0.5 }); }
   private tryPlace(): boolean {
-    const h = this.target.hit, id = this.held, w = this.world!, b = this.b; if (!h || !this.canEdit() || !isPlaceable(id)) return false; const soft = BLOCKS[h.id]!.shape === 'cross', x = h.x + (soft ? 0 : h.nx), y = h.y + (soft ? 0 : h.ny), z = h.z + (soft ? 0 : h.nz), old = w.get(x, y, z); if (!w.inside(x, y, z) || (old && old !== B.WATER && BLOCKS[old]!.shape !== 'cross')) return false;
+    const h = this.target.hit, id = this.held, w = this.world!, b = this.b; if (!h || !this.canEdit() || !isPlaceable(id)) return false; const soft = BLOCKS[h.id]!.shape === 'cross', x = h.x + (soft ? 0 : h.nx), y = h.y + (soft ? 0 : h.ny), z = h.z + (soft ? 0 : h.nz), old = w.get(x, y, z); if (!w.inside(x, y, z) || (old && !LIQ[old] && BLOCKS[old]!.shape !== 'cross')) return false;
     const q = BLOCKS[id]!, R = WIDTH / 2 - 0.02; if (q.solid && b.x + R > x + q.box[0] && b.x - R < x + q.box[3] && b.z + R > z + q.box[2] && b.z - R < z + q.box[5] && b.y + HEIGHT > y + q.box[1] && b.y + 0.02 < y + q.box[4]) return false;
-    this.report(true); this.send({ t: 'place', x, y, z }); this.placeCool = 0.2; this.swing(); if (id !== B.TNT || this.caps.creative) { this.view.setBlocks([x, y, z, toward(id, this.ctl.yaw)]); blockSound('place', q.sound, { x: x + 0.5, y: y + 0.5, z: z + 0.5 }); } if (!this.caps.creative) { const s = this.inv[this.slot]; if (s && --s[1] <= 0) this.inv[this.slot] = null; this.on({ t: 'inv', s: this.inv, armor: this.armor }); } return true;
+    this.report(true); this.send({ t: 'place', x, y, z }); this.placeCool = 0.2; this.swing(); if (id !== B.TNT || this.caps.creative) { this.view.setBlocks([x, y, z, toward(id, this.ctl.yaw)]); blockSound('place', q.sound, { x: x + 0.5, y: y + 0.5, z: z + 0.5 }); } if (!this.caps.creative) { const s = this.inv[this.slot]; if (s && --s[1] <= 0) this.inv[this.slot] = null; this.on({ t: 'inv', s: this.inv, armor: this.armor, ax: this.armorX }); } return true;
   }
   usable(id: number) { return BASE[id] === B.CHEST || id === B.CRAFTING || id === B.NOTE || id === B.BELL || (this.room?.mode === 'solo' && this.tends(id)); }
   /** En Supervivencia también responden el horno, la cama y, según lo que se lleve, la tierra y los cultivos. */
-  private tends(id: number) { const h = this.held, b = BASE[id]!; return b === B.FURNACE || b === B.FURNACE_LIT || isBed(id) || ((h === I.WOOD_HOE || h === I.IRON_HOE) && (id === B.GRASS || id === B.DIRT || id === B.PATH || id === B.SNOWY_GRASS)) || (h === I.SEEDS && id === B.FARMLAND) || (h === I.BONE && (id === B.WHEAT_0 || id === B.WHEAT_1 || id === B.SAPLING)); }
+  private tends(id: number) { const h = this.held, b = BASE[id]!; return b === B.FURNACE || b === B.FURNACE_LIT || b === B.ENCHANTING || b === B.ANVIL || isBed(id) || ((h === I.WOOD_HOE || h === I.IRON_HOE) && (id === B.GRASS || id === B.DIRT || id === B.PATH || id === B.SNOWY_GRASS)) || (h === I.SEEDS && id === B.FARMLAND) || (h === I.BONE && (id === B.WHEAT_0 || id === B.WHEAT_1 || id === B.SAPLING)); }
   leftDown() { if (!this.alive || this.loading) return; const e = this.target.ent; this.swing(); if (e && !e.npc) { this.report(true); this.send({ t: 'attack', id: e.info.id }); sfx('swing'); } else if (e?.npc) this.send({ t: 'npc', id: e.npc.id }); else if (!this.target.hit || !this.canEdit()) { this.send({ t: 'swing' }); sfx('swing', undefined, 0, 0.3); } }
   rightDown() {
     if (!this.alive || this.loading) return; const e = this.target.ent, h = this.target.hit; this.report(true);
@@ -196,7 +201,7 @@ export class Game {
   // ------------------------------------------------------------ Mano en primera persona
   private paintArm() { if (!this.me) return; const s = paintSkin(this.me.look), c = document.createElement('canvas'); c.width = 4; c.height = 12; c.getContext('2d')!.drawImage(s, 44, 20, 4, 12, 0, 0, 4, 12); const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace; t.center.set(0.5, 0.5); const m = this.arm.material as THREE.MeshLambertMaterial; m.map?.dispose(); m.map = t; m.needsUpdate = true; }
   private handFrame(dt: number) {
-    const id = this.held; if (id !== this.handId) { this.handId = id; this.handItem?.removeFromParent(); this.handItem = id ? itemMesh(id) : null; if (this.handItem) this.hand.add(this.handItem); this.inwardT = 1; this.arm.visible = !this.handItem; }
+    const id = this.held, magic = enchanted(this.inv[this.slot]); if (id !== this.handId || magic !== this.handMagic) { this.handId = id; this.handMagic = magic; this.handItem?.removeFromParent(); this.handItem = id ? itemMesh(id, magic) : null; if (this.handItem) this.hand.add(this.handItem); this.inwardT = 1; this.arm.visible = !this.handItem; }
     this.inwardT = Math.max(0, this.inwardT - dt * 6); this.swingT = Math.min(1, this.swingT + dt * 3.4); const s = Math.sin(this.swingT * Math.PI), s2 = Math.sin(Math.sqrt(this.swingT) * Math.PI), bx = Math.sin(this.bob) * 0.018 * this.bobA, by = -Math.abs(Math.cos(this.bob)) * 0.018 * this.bobA, asp = Math.min(1, this.view.handCam.aspect / 1.6);
     this.hand.position.set((0.46 + bx - s2 * 0.26) * asp, -0.42 + by + s * 0.14 - this.inwardT * 0.4, -0.72 - s * 0.14); this.hand.rotation.set(-s2 * 0.7, s2 * 0.45, 0);
     this.arm.position.set(0.02, -0.02, 0.16); this.arm.rotation.set(Math.PI / 2 + 0.55, 0.1, -0.34); const it = this.handItem; if (!it) return;

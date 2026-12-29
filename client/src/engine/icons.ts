@@ -7,8 +7,9 @@ import { tile, packed } from './textures.ts';
 type Draw = (p: (x: number, y: number, c: string) => void, l: string, b: string, d: string) => void;
 const W1 = '#8a6535', W2 = '#5b4120', OUT = '#241a10';
 const diag = (p: Parameters<Draw>[0], x: number, y: number, n: number, a: string, b: string) => { for (let i = 0; i < n; i++) { p(x + i, y - i, a); p(x + i + 1, y - i, b); } };
-const rows = (r: string[], x0 = 0, y0 = 0): Draw => (p, l, b, d) => r.forEach((s, y) => [...s].forEach((c, x) => { const k = { '+': l, '#': b, '-': d, h: W1, H: W2, o: OUT, w: '#ffffff', r: '#d6311f', g: '#4f9637', y: '#ffd34a' }[c]; if (k) p(x0 + x, y0 + y, k); }));
+const rows = (r: string[], x0 = 0, y0 = 0): Draw => (p, l, b, d) => r.forEach((s, y) => [...s].forEach((c, x) => { const k = { '+': l, '#': b, '-': d, h: W1, H: W2, o: OUT, w: '#ffffff', u: '#3f7ae0', U: '#6ea4f5', f: '#f0801c', F: '#ffc24a', r: '#d6311f', g: '#4f9637', y: '#ffd34a' }[c]; if (k) p(x0 + x, y0 + y, k); }));
 const handle = (p: Parameters<Draw>[0], n: number) => { for (let i = 0; i < n; i++) { p(2 + i, 13 - i, W1); p(3 + i, 13 - i, W2); p(2 + i, 14 - i, W2); } };
+const PAIL = ['.+++++++++..', '+---------+.', '+#-------#-.', '+#########-.', '.+##+####-..', '.+##+####-..', '.+##+####-..', '..+#+###-...', '..+#+###-...', '..+#####-...', '...-----....'];
 const DRAW: Record<string, Draw> = {
   sword: (p, l, b, d) => { for (let i = 0; i < 9; i++) { p(5 + i, 9 - i, l); p(6 + i, 9 - i, b); p(6 + i, 10 - i, d); } p(14, 1, l); for (const [x, y] of [[3, 8], [4, 9], [5, 10], [6, 11], [7, 12]] as const) p(x, y, d); for (const [x, y] of [[4, 8], [5, 9], [6, 10], [7, 11]] as const) p(x, y, b); p(3, 11, W1); p(4, 11, W2); p(4, 12, W2); p(2, 12, W1); p(3, 12, W2); p(1, 13, d); p(2, 13, b); p(1, 14, d); p(2, 14, d); },
   knife: (p, l, b, d) => { for (let i = 0; i < 6; i++) { p(6 + i, 8 - i, l); p(7 + i, 8 - i, b); p(7 + i, 9 - i, d); p(8 + i, 9 - i, d); } p(13, 2, l); for (let i = 0; i < 4; i++) { p(2 + i, 13 - i, '#3a2230'); p(3 + i, 13 - i, '#1f1119'); } p(5, 9, '#9a2020'); p(6, 10, '#9a2020'); p(10, 6, '#c22'); p(11, 5, '#c22'); },
@@ -34,6 +35,10 @@ const DRAW: Record<string, Draw> = {
   powder: rows(['.....+......', '...+###+....', '..+#+##-#...', '.+##-####+..', '+###+##-###.', '-####+####--', '.---------..'], 2, 6),
   hide: rows(['+#......+#..', '##+....+###.', '.####+####-.', '..########..', '..+#####+#..', '..########..', '..#+######..', '.+########+.', '###-####-##-', '##-..--..-#-', '--........-.'], 2, 3),
   feather: rows(['.........++.', '.......+++#.', '......+w##-.', '.....+w#-#-.', '....+w#-##..', '...+w#-##-..', '...+#-##-...', '..+#-##-....', '..#-##-.....', '..-#-.......', '.-..........', '-...........'], 2, 2),
+  bucket: rows(PAIL, 2, 2), bucket_water: rows(PAIL.map((s, y) => (y === 1 ? '+uUuuUuuUu-' : y === 2 ? '+-UuuuUuu--' : s)), 2, 2), bucket_lava: rows(PAIL.map((s, y) => (y === 1 ? '+fFffFffFf-' : y === 2 ? '+-FfffFff--' : s)), 2, 2),
+  flint: rows(['....++....', '...+##+...', '..+###-+..', '..+##-#+..', '.+##-###-.', '.+#-####-.', '+##-###--.', '.-#####-..', '..-----...'], 3, 3), flint_steel: rows(['..++++++....', '.+######+...', '+##----##+..', '+#-....-#-..', '+#-.....--..', '+##-........', '.+##-..+o...', '..---.+-oo..', '.....o-oo-o.', '....o-ooo-oo', '....oo-oo-oo', '.....ooooo..'], 2, 2),
+  shard: rows(['......+...', '.....+w+..', '..+..+#+..', '.+w+.+#-..', '.+#+.+#-+.', '.+#-+##-w+', '.+#-+#--#-', '+##-#--##-', '+#--##-#--', '.---.---..'], 3, 3), rod: (p, l, b, d) => { for (let i = 0; i < 11; i++) { p(2 + i, 13 - i, l); p(3 + i, 13 - i, b); p(3 + i, 14 - i, d); } p(13, 2, l); for (const i of [2, 5, 8]) p(3 + i, 13 - i, '#ffffff'); },
+  book: rows(['..++++++++..', '.+#######+..', '.+#yyyyy#+-.', '.+#######+-.', '.+##yyy##+-.', '.+#######+-.', '.+#######+-.', '.+#######+-.', '.+++++++++-.', '.-wwwwwwww-.', '.-wwwwwwww-.', '..---------.'], 2, 2),
   compass: (p, l, b, d) => { for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const r = Math.hypot(x - 7.5, y - 7.5); if (r < 6.6) p(x, y, r > 5.2 ? (x + y < 15 ? l : d) : r > 4.4 ? b : '#2a2f3a'); } for (let i = 0; i < 4; i++) { p(8 + i, 7 - i, '#ff5a4d'); p(7 - i, 8 + i, '#ffffff'); } },
   rocket: rows(['....rr....', '...rrrr...', '...++++...', '...+##-...', '...rrrr...', '...+##-...', '...+##-...', '...rrrr...', '..r+##-r..', '..r.yy.r..', '....yy....', '....h.....', '....h.....'], 3, 1),
   door: rows(['hhhhhhhh', 'hHHhhHHh', 'hHHhhHHh', 'hHHhhHHh', 'hhhhhhhh', 'hhhhhhyh', 'hHHhhHHh', 'hHHhhHHh', 'hHHhhHHh', 'hHHhhHHh', 'hhhhhhhh'], 4, 2),
@@ -63,7 +68,10 @@ export const iconUrl = (id: number) => { let u = urls.get(id); if (!u) urls.set(
 
 /** Malla para llevar un objeto en la mano: cubo con sus texturas o silueta extruida píxel a píxel. */
 const geos = new Map<number, { g: THREE.BufferGeometry; m: THREE.Material | THREE.Material[]; flat: boolean }>();
-export function itemMesh(id: number): THREE.Mesh | null {
+const shine = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, uniforms: { t: { value: 0 } }, vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'varying vec3 p; uniform float t; void main(){ vec3 q = floor(p * 16.0) / 16.0; float a = pow(0.5 + 0.5 * sin((q.x + q.y * 0.7 + q.z) * 7.0 - t * 2.6), 5.0) + 0.6 * pow(0.5 + 0.5 * sin((q.x * 0.6 - q.y) * 9.0 + t * 1.7), 7.0); gl_FragColor = vec4(vec3(0.62, 0.3, 1.0) * (0.13 + a * 0.6), 1.0); }' });
+/** Avanza el brillo de los objetos encantados. */
+export const glint = (dt: number) => { shine.uniforms.t!.value += dt; };
+export function itemMesh(id: number, magic = false): THREE.Mesh | null {
   const it = itemDef(id); if (!it) return null;
   let e = geos.get(id);
   if (!e) {
@@ -83,7 +91,7 @@ export function itemMesh(id: number): THREE.Mesh | null {
     }
     geos.set(id, e);
   }
-  const m = new THREE.Mesh(e.g, e.m); m.userData.flat = e.flat; return m;
+  const m = new THREE.Mesh(e.g, e.m); m.userData.flat = e.flat; if (magic) m.add(new THREE.Mesh(e.g, shine)); return m;
 }
 /** Objetos que se empuñan por el mango; el resto se sostiene de frente. */
 export const gripped = (id: number) => { const it = itemDef(id); return !!it && (it.kind === 'tool' || it.kind === 'bow' || it.id === I.KNIFE || it.id === I.STICK); };

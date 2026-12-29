@@ -1,3 +1,5 @@
+import { enchanted } from '../../../shared/enchants.ts';
+import { WEAR, itemDef, type Slot } from '../../../shared/items.ts';
 import { icon } from '../engine/icons.ts';
 import { tile } from '../engine/textures.ts';
 import { touch } from '../device.ts';
@@ -47,8 +49,13 @@ export const coin = (n: number) => h('span.coins', null, img(pix('coin')), n.toL
 const icons = new Map<number, string>();
 /** Icono de un objeto para el inventario (los bloques se dibujan en isométrico). */
 export function itemIcon(id: number) { let u = icons.get(id); if (!u) icons.set(id, (u = icon(id).toDataURL())); return u; }
+/** Lo que se ve en una casilla: icono, brillo si está encantado, cantidad y desgaste. */
+export function face(s: Slot | undefined): Kid {
+  if (!s) return null; const src = itemIcon(s[0]), max = WEAR.get(s[0]), w = s[2]?.w ?? 0, k = max ? Math.max(0, 1 - w / max) : 1;
+  return [h('img.px', { src, alt: itemDef(s[0])?.name ?? '', draggable: false }), enchanted(s) && h('span.glint', { style: `--ico:url(${src})` }), s[1] > 1 && h('b', null, s[1]), w > 0 && h('span.dur', { style: `--k:${Math.max(0.04, k)};--c:hsl(${Math.round(k * 115)} 85% 52%)` })];
+}
 /** Texturas del propio juego para los marcos de la interfaz. */
-export function paintVars() { const r = document.documentElement.style; for (const k of ['spruce_planks', 'stone_bricks', 'dirt', 'planks', 'deepslate']) { try { r.setProperty('--tx-' + k, `url(${tile(k).toDataURL()})`); } catch { /* textura no disponible */ } } }
+export function paintVars() { const r = document.documentElement.style; for (const k of ['spruce_planks', 'stone_bricks', 'dirt', 'planks', 'deepslate', 'fire', 'portal']) { try { r.setProperty('--tx-' + k, `url(${tile(k).toDataURL()})`); } catch { /* textura no disponible */ } } }
 
 /** Texto con marcas `{#hex|texto}` de los paneles del servidor. */
 export function rich(s: string): Kid[] { return s.split(/(\{#[0-9a-fA-F]{3,8}\|[^}]*\})/).map((q) => { const m = /^\{(#[0-9a-fA-F]+)\|([^}]*)\}$/.exec(q); return m ? h('span', { style: `color:${m[1]}` }, m[2]!) : q; }); }

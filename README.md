@@ -24,7 +24,7 @@ Todos los jugadores que ves son personas conectadas de verdad. Los únicos perso
 | OneBlock | 1–4 | Seis fases, fabricación, cooperativo o competitivo |
 | Supervivencia | 1 | Tu propio mundo, que se guarda en la cuenta |
 
-**Supervivencia** genera una isla de 192×192 bloques con bosques, desierto, montañas, cuevas, minerales y una aldea abandonada. Tiene día y noche (12 minutos), hambre, aire bajo el agua, niveles de pico, mesa y horno, huerto, árboles que crecen, animales, cinco tipos de monstruo, camas para pasar la noche y 13 logros que pagan monedas una vez por cuenta. Se guarda cada minuto, al salir y al apagarse el servidor, y se detiene con el menú abierto o si se corta la conexión. Hay un mundo por cuenta: empezar otro borra el anterior, previo aviso.
+**Supervivencia** genera una isla de 192×192 bloques con bosques, desierto, montañas, cuevas, minerales y una aldea abandonada. Tiene día y noche (12 minutos), hambre, aire bajo el agua, niveles de pico, mesa y horno, huerto, árboles que crecen, animales, cinco tipos de monstruo, camas para pasar la noche y 17 logros que pagan monedas una vez por cuenta. Se guarda cada minuto, al salir y al apagarse el servidor, y se detiene con el menú abierto o si se corta la conexión. Las herramientas, las armas, el arco y la armadura se gastan y se arreglan en el yunque. El agua y la lava corren, se recogen con cubos y dan obsidiana o piedra al tocarse. Con diez obsidianas y un mechero se abre un portal al Nether (128×128 bloques, con fortaleza, cofres y cuatro criaturas propias). La experiencia que dan las criaturas, las menas y el horno sirve para encantar en la mesa, con 16 encantamientos. Los mundos creados antes de esta versión siguen valiendo: reciben lapislázuli y lava bajo tierra, lejos de lo construido. Hay un mundo por cuenta: empezar otro borra el anterior, previo aviso.
 
 Además: salas públicas con emparejamiento, salas privadas con código y enlace (`/?sala=CODIGO`), revancha en la misma sala, espectadores, reconexión, chat global, de sala, de grupo y privado, amigos, grupos, perfil con historial, clasificaciones, monedas, tienda de cosméticos y editor de personaje.
 
@@ -110,12 +110,16 @@ npm run test:e2e
 npm run test:movil
 ```
 
-La primera usa clientes automáticos que hablan el protocolo real y juegan a todos los modos, además de intentar hacer trampas. La segunda abre tres navegadores (necesita [Playwright](https://playwright.dev) y `npm run build`) y recorre registro, plaza, chat, amistad, invitación, partida, resultado, reconexión y un rato de Supervivencia. La tercera repite lo esencial en dos móviles emulados, solo con toques. `node tests/load.ts` mide la carga contra un servidor en marcha.
+```bash
+npm run test:supervivencia
+```
+
+La primera usa clientes automáticos que hablan el protocolo real y juegan a todos los modos, además de intentar hacer trampas. La segunda abre tres navegadores (necesita [Playwright](https://playwright.dev) y `npm run build`) y recorre registro, plaza, chat, amistad, invitación, partida, resultado, reconexión y un rato de Supervivencia. La tercera repite lo esencial en dos móviles emulados, solo con toques. La cuarta prueba en un navegador el cubo, el desgaste, la mesa de encantamientos, el yunque y el portal. `node tests/load.ts` mide la carga contra un servidor en marcha.
 
 ## Lo que todavía no hay
 
 - **Recuperar la contraseña.** No se pide correo, así que quien la olvide pierde la cuenta.
 - **Moderación.** El chat limita la velocidad, las repeticiones y los caracteres de control, pero no filtra insultos ni hay forma de silenciar o denunciar.
 - **Islas de OneBlock guardadas.** Cada partida empieza de cero. Solo se guarda el mundo de Supervivencia.
-- **Supervivencia completa.** Las herramientas no se gastan, no hay Nether, encantamientos ni comercio, el agua cae pero no se extiende, y lo que quede tirado en el suelo no se guarda al salir.
+- **Supervivencia completa.** No hay pociones, comercio, redstone ni el End. El fuego no se propaga, no se nada con barca, la experiencia se suma sola en lugar de caer en orbes, hay una sola pieza de armadura en vez de cuatro y lo que quede tirado en el suelo se pierde al salir o al cruzar un portal.
 - **Varios servidores a la vez.** Las salas viven en la memoria de un proceso. Para crecer más allá habría que repartirlas.

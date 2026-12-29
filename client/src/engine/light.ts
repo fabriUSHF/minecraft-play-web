@@ -1,9 +1,12 @@
-import { B, BLOCKS, OPAQUE } from '../../../shared/blocks.ts';
+import { BLOCKS, LIQ, OPAQUE } from '../../../shared/blocks.ts';
 import type { World } from '../../../shared/world.ts';
 
 const EMIT = Uint8Array.from(BLOCKS, (b) => b.light);
 /** Cuánta luz pierde el cielo al cruzar cada bloque: nada en aire, un poco en hojas y agua. */
-const SOAK = Uint8Array.from(BLOCKS, (b, i) => (OPAQUE[i] ? 15 : b.key.includes('leaves') || i === B.WATER ? 2 : 0));
+const SOAK = Uint8Array.from(BLOCKS, (b, i) => (OPAQUE[i] ? 15 : b.key.includes('leaves') || LIQ[i] === 1 ? 2 : 0));
+
+/** ¿Se puede cambiar un bloque por otro sin tocar la luz? 0 sí, 1 cambia la sombra, 2 cambia una fuente de luz. */
+export const relight = (a: number, b: number) => (EMIT[a] !== EMIT[b] ? 2 : SOAK[a] !== SOAK[b] ? 1 : 0);
 
 /** Luz propagada por inundación: 4 bits de cielo y 4 de bloque por celda. */
 export class Light {

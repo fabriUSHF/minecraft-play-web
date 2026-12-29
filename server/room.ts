@@ -663,6 +663,8 @@ export abstract class Room {
   private onInv(p: Player, m: Extract<C2S, { t: 'inv' }>) {
     if (p.spec || !p.alive || !p.acts.take()) return;
     if (m.op === 'creative') { if (p.creative && Number.isInteger(m.item) && Number.isInteger(m.b) && m.b! >= 0 && m.b! < 9 && isPlaceable(m.item!) && Number.isFinite(BLOCKS[m.item!]!.hard) && m.item !== B.CHEST && !isBed(m.item!)) { p.inv[m.b!] = [m.item!, 64]; p.invDirty = true; } return; }
+    // Quitarse la armadura para arreglarla o encantarla: solo donde se gasta y si queda sitio.
+    if (m.op === 'strip') { const i = p.inv.indexOf(null); if (this.wears && p.armor && i >= 0) { p.inv[i] = Inv.slot(p.armor, 1, p.armorX); p.armor = 0; p.armorX = undefined; p.invDirty = true; this.cast({ t: 'ent', id: p.id, p: { armor: 0 } }); this.snd('equip', p); } return; }
     const chest = p.open ? this.chests.get(p.open) ?? null : null;
     if (chest && !this.near(p, ...chest.p, 8)) { this.closeOpen(p); p.send({ t: 'shut' }); return; }
     const sp = (s: unknown) => (s === 'c' ? chest?.s ?? null : p.inv), from = sp(m.from), to = sp(m.to), a = m.a ?? -1, b = m.b ?? -1;

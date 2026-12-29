@@ -1,4 +1,4 @@
-import { B, BLOCKS, OPAQUE, type Box } from '../../../shared/blocks.ts';
+import { B, BLOCKS, LIQ, OPAQUE, SOLID, SPILL, brim, isPortal, type Box } from '../../../shared/blocks.ts';
 import type { World } from '../../../shared/world.ts';
 import type { Light } from './light.ts';
 import { layerOf } from './textures.ts';
@@ -8,7 +8,7 @@ export interface MeshData { pos: Float32Array; nor: Int8Array; uv: Float32Array;
 const TEX = BLOCKS.map((b) => (b.shape === 'none' ? [0, 0, 0, 0, 0, 0] : b.faces.map(layerOf)));
 const PARTS = BLOCKS.map((b) => b.parts?.map((p) => ({ box: p.box, tex: Array(6).fill(layerOf(p.tex)) as number[] })));
 /** Superficies naturales que se giran por celda para que no se note la cuadrícula. */
-const SPIN = new Set(['grass_top', 'dirt', 'sand', 'red_sand', 'gravel', 'snow', 'stone', 'netherrack', 'end_stone', 'bedrock'].map(layerOf));
+const SPIN = new Set(['grass_top', 'dirt', 'sand', 'red_sand', 'gravel', 'snow', 'stone', 'netherrack', 'end_stone', 'bedrock', 'soul_sand', 'nylium', 'wart_block'].map(layerOf));
 const TINTED = new Set(['grass_top', 'tall_grass', 'leaves', 'spruce_leaves'].map(layerOf)), LEAFY = Uint8Array.from(BLOCKS, (b) => (b.key.includes('leaves') ? 1 : 0));
 /** Los vértices con parte decimal en la capa se mecen con el viento; la capa se redondea al leerla. */
 const SWAY = 0.3, RUSTLE = 0.1;
@@ -34,16 +34,34 @@ export function meshChunk(w: World, L: Light, cx: number, cz: number): { solid: 
   const solid = new Buf(), blend = new Buf(), { sx, sy, sz, data } = w, x0 = cx * CHUNK, z0 = cz * CHUNK, x1 = Math.min(x0 + CHUNK, sx), z1 = Math.min(z0 + CHUNK, sz);
   const at = (x: number, y: number, z: number) => (x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz ? -1 : (y * sz + z) * sx + x);
   const sky = (i: number) => (i < 0 ? 15 : L.sky[i]!), blk = (i: number) => (i < 0 ? 0 : L.blk[i]!), op = (i: number) => i >= 0 && OPAQUE[data[i]!] === 1;
+  /** Altura del líquido en una esquina: la media de las cuatro celdas que la comparten, así la superficie baja en rampa. */
+  const lip = (kind: number, x: number, y: number, z: number) => {
+    let h = 0, n = 0; for (let a = -1; a < 1; a++) for (let c = -1; c < 1; c++) {
+      const up = at(x + a, y + 1, z + c), j = at(x + a, y, z + c); if (up >= 0 && LIQ[data[up]!] === kind) return 1; if (j < 0) continue; const id = data[j]!;
+      if (LIQ[id] === kind) { const k = SPILL[id] ? 1 : 10; h += brim(id) * k; n += k; } else if (!SOLID[id]) n++;
+    } return n ? h / n : 0.875;
+  };
+  /** Agua y lava: tapa inclinada según las celdas vecinas y costados solo donde se ven. */
+  const pool = (o: Buf, x: number, y: number, z: number, i: number, id: number) => {
+    const kind = LIQ[id]!, hot = kind === 2, up = at(x, y + 1, z), deep = up >= 0 && LIQ[data[up]!] === kind, H = [lip(kind, x, y, z), lip(kind, x + 1, y, z), lip(kind, x, y, z + 1), lip(kind, x + 1, y, z + 1)];
+    for (let fi = 0; fi < 6; fi++) {
+      const f = FACES[fi]!, [nx, ny, nz] = f.n, ni = at(x + nx, y + ny, z + nz), nid = ni < 0 ? 0 : data[ni]!; if (ny > 0 ? deep : LIQ[nid] === kind || OPAQUE[nid] || ni < 0) continue; // En el borde sigue el mar abierto.
+      const n = o.n, layer = TEX[id]![fi]!, s = Math.max(sky(i), ny > 0 ? sky(ni) : 0) * 17, l = hot ? 255 : Math.max(blk(i), ni < 0 ? 0 : blk(ni)) * 17, run = !ny && (SPILL[id]! > 0 || deep), k = f.k * 238, an = hot ? (run ? 140 : 115) : run ? 85 : 60;
+      for (const c of f.c) { const yy = c[1] ? H[c[2] * 2 + c[0]]! : 0; o.pos.push(x + c[0], y + yy, z + c[2]); o.nor.push(nx * 127, ny * 127, nz * 127); o.col.push(k, k, k); o.lit.push(s, l, an, hot ? 255 : 0); o.uv.push(nx ? (nx > 0 ? 1 - c[2] : c[2]) : nz < 0 ? 1 - c[0] : c[0], ny ? (ny > 0 ? 1 - c[2] : c[2]) : yy, layer); }
+      if (ny > 0 && Math.abs(H[0]! - H[3]!) < Math.abs(H[1]! - H[2]!)) o.idx.push(n + 1, n + 2, n + 3, n + 1, n + 3, n); else o.idx.push(n, n + 1, n + 2, n, n + 2, n + 3); o.n += 4;
+    }
+  };
   for (let y = 0; y < sy; y++) for (let z = z0; z < z1; z++) for (let x = x0, i = (y * sz + z) * sx + x0; x < x1; x++, i++) {
     const id = data[i]!; if (!id) continue;
     const b = BLOCKS[id]!; if (b.shape === 'none') continue;
-    const o = b.blend ? blend : solid, glow = b.light ? 255 : 0, anim = id === B.PORTAL ? 255 : id === B.WATER ? 60 : 0, m = meadow(x, z);
+    const o = b.blend ? blend : solid, glow = b.light ? 255 : 0, anim = id === B.PORTAL || isPortal(id) ? 255 : 0, m = meadow(x, z);
+    if (LIQ[id]) { pool(o, x, y, z, i, id); continue; }
     if (b.shape === 'cross') {
-      const s = sky(i) * 17, l = blk(i) * 17, crop = id >= B.WHEAT_0 && id <= B.WHEAT_2, jx = crop ? 0 : ((x * 7 + z * 13) % 5 - 2) * 0.05, jz = crop ? 0 : ((x * 11 + z * 5) % 5 - 2) * 0.05, t = TEX[id]![2]!, dy = crop ? -0.06 : 0, w = id === B.SAPLING || id === B.MUSHROOM ? 0 : SWAY, c = TINTED.has(t) ? [240 + m * 15, 240, 226 - m * 20] : [240, 240, 240];
+      const s = sky(i) * 17, l = blk(i) * 17, crop = id >= B.WHEAT_0 && id <= B.WHEAT_2, jx = crop ? 0 : ((x * 7 + z * 13) % 5 - 2) * 0.05, jz = crop ? 0 : ((x * 11 + z * 5) % 5 - 2) * 0.05, t = TEX[id]![2]!, dy = crop ? -0.06 : 0, w = id === B.SAPLING || id === B.MUSHROOM || id === B.FIRE ? 0 : SWAY, c = TINTED.has(t) ? [240 + m * 15, 240, 226 - m * 20] : [240, 240, 240];
       for (const [ax, az, bx, bz] of [[0.15, 0.15, 0.85, 0.85], [0.85, 0.15, 0.15, 0.85]] as const) for (const f of [0, 1]) {
         const p = f ? [bx, bz, ax, az] : [ax, az, bx, bz], n = o.n;
         o.pos.push(x + p[0]! + jx, y + dy, z + p[1]! + jz, x + p[2]! + jx, y + dy, z + p[3]! + jz, x + p[2]! + jx, y + dy + 0.98, z + p[3]! + jz, x + p[0]! + jx, y + dy + 0.98, z + p[1]! + jz);
-        for (let k = 0; k < 4; k++) { const d = k < 2 ? 0.82 : 1; o.nor.push(0, 127, 0); o.col.push(c[0]! * d, c[1]! * d, c[2]! * d); o.lit.push(s, l, 0, 0); } o.uv.push(0, 0, t, 1, 0, t, 1, 1, t + w, 0, 1, t + w); o.idx.push(n, n + 1, n + 2, n, n + 2, n + 3); o.n += 4;
+        for (let k = 0; k < 4; k++) { const d = k < 2 ? 0.82 : 1; o.nor.push(0, 127, 0); o.col.push(c[0]! * d, c[1]! * d, c[2]! * d); o.lit.push(s, glow || l, id === B.FIRE ? 180 : 0, glow); } o.uv.push(0, 0, t, 1, 0, t, 1, 1, t + w, 0, 1, t + w); o.idx.push(n, n + 1, n + 2, n, n + 2, n + 3); o.n += 4;
       }
       continue;
     }
@@ -52,7 +70,6 @@ export function meshChunk(w: World, L: Light, cx: number, cz: number): { solid: 
         const f = FACES[fi]!, [nx, ny, nz] = f.n, ni = at(x + nx, y + ny, z + nz), nid = ni < 0 ? 0 : data[ni]!;
         const flush = full || (nx > 0 ? q[3] === 1 : nx < 0 ? q[0] === 0 : ny > 0 ? q[4] === 1 : ny < 0 ? q[1] === 0 : nz > 0 ? q[5] === 1 : q[2] === 0);
         if (flush && (OPAQUE[nid] || (!loose && nid === id && (b.blend || id === B.GLASS || !full)) || (ni < 0 && y + ny < 0))) continue;
-        if (id === B.WATER && (nid === B.WATER || (ny === 0 && (x + nx < 0 || z + nz < 0 || x + nx >= sx || z + nz >= sz)))) continue; // En el borde sigue el mar abierto.
         const n = o.n, ao: number[] = [], li = flush && ni >= 0 ? ni : i, ls = Math.max(sky(li), flush ? 0 : sky(ni)), lb = Math.max(blk(li), blk(i)), layer = tex[fi]!, spin = SPIN.has(layer) ? Math.floor(h2(x, y * 3 + fi, z) * (ny ? 4 : 2)) : 0;
         const tint = TINTED.has(layer) ? m : 0, r = 1 + tint * 0.07, bl = 1 - tint * 0.12, frac = LEAFY[id] ? RUSTLE : 0;
         for (const c of f.c) {

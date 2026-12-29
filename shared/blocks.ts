@@ -25,6 +25,8 @@ export interface BlockDef {
   shape: 'cube' | 'cross' | 'box' | 'none';
   /** Caja en unidades de bloque para formas no cúbicas. */
   box: Box;
+  /** Zona que se señala con el punto de mira cuando la figura no es una sola caja (yunque). */
+  hit?: Box;
   light: number;
   /** Mezcla alfa (agua, cristal de color, portal). */
   blend: boolean;
@@ -149,7 +151,7 @@ export const B = {
   PORTAL_Z: def(178, 'portal_z', 'Portal del Nether', Infinity, 'glass', { tex: 'portal', shape: 'box', box: px(6, 0, 0, 10, 16, 16), solid: false, opaque: false, blend: true, light: 11, base: 70, hidden: true }),
   FIRE: def(179, 'fire', 'Fuego', 0.05, 'wool', { ...plant, light: 15, drop: 0, hidden: true }),
   ENCHANTING: def(180, 'enchanting', 'Mesa de encantamientos', 4, 'stone', { tex: ['enchant_top', 'enchant_side', 'obsidian'], shape: 'box', box: px(0, 0, 0, 16, 12, 16), parts: [{ box: px(4, 13, 5, 12, 15, 11), tex: 'enchant_book' }], opaque: false, tool: 'pickaxe', light: 7 }),
-  ANVIL: def(181, 'anvil', 'Yunque', 4, 'stone', { tex: ['anvil_top', 'anvil', 'anvil'], shape: 'box', box: px(1, 9, 3, 15, 16, 13), parts: [{ box: px(2, 0, 2, 14, 4, 14), tex: 'anvil' }, { box: px(5, 4, 5, 11, 9, 11), tex: 'anvil' }], opaque: false, tool: 'pickaxe' }),
+  ANVIL: def(181, 'anvil', 'Yunque', 4, 'stone', { tex: ['anvil_top', 'anvil', 'anvil'], shape: 'box', box: px(1, 9, 3, 15, 16, 13), hit: px(1, 0, 2, 15, 16, 14), parts: [{ box: px(2, 0, 2, 14, 4, 14), tex: 'anvil' }, { box: px(5, 4, 5, 11, 9, 11), tex: 'anvil' }], opaque: false, tool: 'pickaxe' }),
   CRIMSON_PLANKS: def(182, 'crimson_planks', 'Tablones carmesí', 1.6, 'wood', { tool: 'axe' }),
   FURNACE_LIT: def(142, 'furnace_lit', 'Horno encendido', 2.6, 'stone', { tex: ['furnace_top', 'furnace_side', 'furnace_top'], front: 'furnace_lit', tool: 'pickaxe', light: 13, drop: 32, hidden: true }),
   BED_RED: def(112, 'bed_red', 'Cama roja', 0.4, 'wool', { tex: ['bed_red', 'bed_red_side', 'planks'], faces: bed('red'), shape: 'box', box: px(0, 0, 0, 16, 9, 16), opaque: false, drop: 0 }),

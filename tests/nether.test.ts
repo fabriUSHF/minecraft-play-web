@@ -120,3 +120,9 @@ test('un mundo guardado antes de esta versión se abre, gana mineral y no pierde
   await room.save(); assert.equal((await app.acc.world(uid))!.state.rich, true);
 });
 test('todas las recetas nuevas usan objetos que existen', () => { for (const id of [I.BUCKET, I.FLINT_STEEL, I.BOOK, B.ENCHANTING, B.ANVIL]) assert.ok(RECIPES.some((r) => r.out[0] === id && r.only === 'solo'), `${id}`); });
+
+test('quitarse la armadura: una sola vez, con su desgaste y sus encantamientos', async () => {
+  const { b, room, p } = await start('Armadura_n'); p.armor = I.IRON_ARMOR; p.armorX = { w: 30, e: { prot: 2 } }; p.invDirty = true; for (let i = 0; i < 4; i++) b.send({ t: 'inv', op: 'strip' }); await until(() => p.armor === 0); await sleep(200);
+  const l = p.inv.filter((s: any) => s?.[0] === I.IRON_ARMOR); assert.deepEqual(l, [[I.IRON_ARMOR, 1, { w: 30, e: { prot: 2 } }]], 'no se duplica');
+  p.armor = I.IRON_ARMOR; p.armorX = undefined; p.inv.fill([B.STONE, 64]); b.send({ t: 'inv', op: 'strip' }); await sleep(200); assert.equal(p.armor, I.IRON_ARMOR, 'sin sitio se queda puesta'); void room;
+});
