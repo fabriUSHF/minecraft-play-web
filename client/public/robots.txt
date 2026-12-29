@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://minecraft-play-web.onrender.com/sitemap.xml

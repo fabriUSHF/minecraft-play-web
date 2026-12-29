@@ -1,5 +1,7 @@
 # Minecraft Play Web
 
+**Jugar ahora: https://minecraft-play-web.onrender.com** (gratis, en ordenador y móvil; si nadie la ha usado en un rato, tarda cerca de un minuto en despertar)
+
 Plataforma de minijuegos de bloques en 3D para jugar con amigos desde el navegador, sin instalar nada. Te registras, apareces en una plaza compartida con quien esté conectado y desde ahí entráis juntos en diez minijuegos o te vas por tu cuenta a tu propio mundo de Supervivencia.
 
 ![La plaza central](docs/plaza.webp)
