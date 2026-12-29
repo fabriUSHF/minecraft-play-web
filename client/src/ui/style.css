@@ -120,7 +120,7 @@ input[type=text], input[type=password], input[type=search] { background: #0f0b15
 /* ---------- Móvil y tableta ---------- */
 .tpad, .send { display: none; }
 body.touch { touch-action: manipulation; overscroll-behavior: none; -webkit-touch-callout: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
-.touch #world { touch-action: none; } .touch .tpad { display: block; position: absolute; inset: 0; }
+.touch #world, .touch #wipe { touch-action: none; } .touch .tpad { display: block; position: absolute; inset: 0; }
 .touch { --s: min(44px, 5.1vw); --low: 14px; }
 .touch #hud { inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); } .touch .cross { position: fixed; }
 .touch .keys, .touch .netstat, .chatting .tpad .tbtns, .chatting .tpad .tstick, .touch .roomtag ol, :root:fullscreen .fsb { display: none; }
