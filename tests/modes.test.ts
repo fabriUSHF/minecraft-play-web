@@ -17,7 +17,7 @@ const ended = (b: Bot, won: boolean) => until(() => b.has('end', (m) => m.won ==
 /** Golpea hasta eliminar, a través del protocolo. */
 async function kill(a: Bot, b: Bot, id: number, ms = 9000) { const n = b.log.filter((m) => m.t === 'die' && m.id === b.room.you).length; const t = Date.now(); while (b.log.filter((m) => m.t === 'die' && m.id === b.room.you).length === n) { assert.ok(Date.now() - t < ms, 'no consigue eliminar'); a.look(b.b.x, b.b.y + 1.2, b.b.z); a.send({ t: 'attack', id }); await sleep(150); } }
 
-describe('minijuegos', { concurrency: 6 }, () => {
+describe('minijuegos', { concurrency: 10 }, () => {
   test('Bed Wars: recursos, tienda, cama, eliminación, victoria y recompensa única', async () => {
     const { a, b, room, pa, pb } = await match('bedwars', ['BwA', 'BwB']); assert.notEqual(pa.team, pb.team);
     const g = room.map.gens[pa.team]; await put(app, a, ...(g as [number, number, number])); await until(() => a.inv.some((s) => s?.[0] === I.IRON && s[1] >= 4), 9000, 'hierro del generador'); const sh = room.map.shops[pa.team]; await put(app, a, sh[0], sh[1], sh[2] + 1.5);

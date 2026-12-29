@@ -328,7 +328,7 @@ export abstract class Room {
     if (s === 0) { p.dig = { x, y, z, t: this.now }; this.cast({ t: 'swing', id: p.id }, p); return; }
     const d = p.dig; p.dig = null;
     const done = p.creative || t === 0 || (d && d.x === x && d.y === y && d.z === z && Date.now() - d.t >= t * 850 - 120);
-    if (!id || !done || !Number.isFinite(p.creative ? 0 : t) || !this.near(p, x, y, z) || !p.acts.take() || !this.mayEdit(p) || !this.canBreak(p, x, y, z, id)) { p.send({ t: 'set', b: [x, y, z, id] }); return; }
+    if (!id || !done || !Number.isFinite(p.creative ? 0 : t) || !this.near(p, x, y, z) || !p.acts.take() || !this.mayEdit(p) || !this.canBreak(p, x, y, z, id)) { if (done && id && this.mayEdit(p)) p.send({ t: 'bar', text: 'Ese bloque no se puede romper' }); p.send({ t: 'set', b: [x, y, z, id] }); return; }
     const chest = this.chests.get(key(x, y, z));
     if (chest) { for (const c of chest.s) if (c) this.drop(x + 0.5, y + 0.5, z + 0.5, c[0], c[1]); this.chests.delete(key(x, y, z)); for (const q of this.players.values()) if (q.open === key(x, y, z)) { q.open = null; q.send({ t: 'shut' }); } }
     this.set(x, y, z, 0);
@@ -339,7 +339,7 @@ export abstract class Room {
     const id = p.held, w = this.world, old = w.get(x, y, z);
     const touch = w.get(x + 1, y, z) || w.get(x - 1, y, z) || w.get(x, y + 1, z) || w.get(x, y - 1, z) || w.get(x, y, z + 1) || w.get(x, y, z - 1);
     const free = old === 0 || old === B.WATER || BLOCKS[old]!.shape === 'cross';
-    if (!isPlaceable(id) || !w.inside(x, y, z) || !free || !touch || !this.near(p, x, y, z) || !p.acts.take() || !this.mayEdit(p) || this.bodyIn(x, y, z, id) || !this.canPlace(p, x, y, z, id)) { p.send({ t: 'set', b: [x, y, z, old] }); p.invDirty = true; return; }
+    if (!isPlaceable(id) || !w.inside(x, y, z) || !free || !touch || !this.near(p, x, y, z) || !p.acts.take() || !this.mayEdit(p) || this.bodyIn(x, y, z, id) || !this.canPlace(p, x, y, z, id)) { if (this.mayEdit(p) && isPlaceable(id)) p.send({ t: 'bar', text: 'Ahí no se puede construir' }); p.send({ t: 'set', b: [x, y, z, old] }); p.invDirty = true; return; }
     if (!p.creative) this.spend(p);
     if (id === B.TNT && !p.creative && this.primeTnt) { p.send({ t: 'set', b: [x, y, z, 0] }); this.addTnt(x, y, z, p); return; }
     this.set(x, y, z, id);

@@ -5,7 +5,7 @@ import { Bot, api, put, roomOf, sleep, startApp, until } from './bot.ts';
 const { app, url } = await startApp(); after(() => app.close());
 const bot = (n: string) => new Bot(url, n).start();
 
-describe('multijugador', { concurrency: 5 }, () => {
+describe('multijugador', { concurrency: 10 }, () => {
 test('dos jugadores se ven moverse, saludar y salir en el lobby', async () => {
   const a = await bot('Ana1'), b = await bot('Blas1'); const e = await until(() => a.has('join', (m) => m.e.name === 'Blas1')); assert.ok(b.room.ents.some((q) => q.name === 'Ana1'));
   const x0 = b.b.z; await b.run(1500, { fwd: 1, sprint: true }); assert.ok(x0 - b.b.z > 5, `avanzó ${x0 - b.b.z}`); assert.equal(b.tps, 0, 'el servidor corrigió un movimiento legítimo');
