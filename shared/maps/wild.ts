@@ -8,7 +8,7 @@ type Biome = 'plains' | 'forest' | 'birch' | 'cherry' | 'taiga' | 'desert' | 'pe
 const smooth = (a: number, b: number, v: number) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /** Isla grande para Supervivencia: biomas, montañas, cuevas, vetas, una aldea abandonada y mazmorras. Misma semilla, mismo mundo. */
-export function wildMap(seed: number): GameMap {
+export function wildMap(seed: number, rich = true): GameMap {
   const S = WILD, H = WILD_H, w = new World(S, H, S), d = w.data, L = S * S, r = rng(seed), s = seed % 100000, top = new Int16Array(L), bio: Biome[] = new Array(L);
   const id = (x: number, z: number) => z * S + x;
 
@@ -87,7 +87,28 @@ export function wildMap(seed: number): GameMap {
   // Muro invisible: el mar sigue hasta el horizonte, pero el mundo acaba aquí.
   for (let k = 0; k < S; k++) for (const [x, z] of [[0, k], [S - 1, k], [k, 0], [k, S - 1]] as const) w.fill(x, SEA + 1, z, x, H - 1, z, B.BARRIER);
   const y = top[id(px, pz)]! + 1; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let k = 0; k < 3; k++) if (BLOCK_SOFT(w.get(px + a, y + k, pz + b))) w.set(px + a, y + k, pz + b, 0);
-  const yaw = r() * 6.28;
+  const yaw = r() * 6.28; if (rich) enrich(w, seed, (x0, z0, x1, z1) => (x1 < px - 14 || x0 > px + 14 || z1 < pz - 14 || z0 > pz + 14) && !chests.some(({ p: [x, , z] }) => x >= x0 - 4 && x <= x1 + 4 && z >= z0 - 4 && z <= z1 + 4));
   return { world: w, env: { sky: 'day', fog: 170, music: 'calm', sea: SEA, cycle: true }, spawns: [[px + 0.5, y, pz + 0.5, yaw]], labels: [], npcs: [], chests, view: town ? [town[0] + 27, top[id(...town)]! + 17, town[1] + 25, 0.8, -0.36] : [px + 14, y + 12, pz + 14, 0.78, -0.4] };
 }
 const BLOCK_SOFT = (id: number) => id === B.TALL_GRASS || id === B.POPPY || id === B.DANDELION || id === B.CORNFLOWER || id === B.PUMPKIN;
+
+/**
+ * Lapislázuli y lagos de lava. Va aparte de lo demás para poder añadirlos también a un mundo empezado antes de que existieran:
+ * `free` dice si una zona sigue intacta, y así nunca se toca lo que ha construido o excavado su dueño.
+ */
+export function enrich(w: World, seed: number, free: (x0: number, z0: number, x1: number, z1: number) => boolean) {
+  const S = WILD, r = rng(seed ^ 0x1a915);
+  for (let k = 0; k < 300; k++) { let x = r.int(3, S - 4), y = r.int(4, 28), z = r.int(3, S - 4); const ok = free(x - 6, z - 6, x + 6, z + 6); for (let q = r.int(4, 8); q > 0; q--) { if (ok && w.get(x, y, z) === B.STONE) w.set(x, y, z, B.LAPIS_ORE); const f = r.int(0, 5); if (f < 2) x += f * 2 - 1; else if (f < 4) y += f * 2 - 5; else z += f * 2 - 9; } }
+  // Un lago es un cuenco: medio relleno de lava, aire encima y roca maciza alrededor.
+  const lake = (x: number, y: number, z: number, q: number, open: boolean) => {
+    for (let b = -3; b <= (open ? 5 : 3); b++) for (let c = -q - 1; c <= q + 1; c++) for (let a = -q - 1; a <= q + 1; a++) {
+      const e = Math.hypot(a, c) / q, inside = b > 0 ? e < 1 : Math.hypot(e, b / 3) < 1; if (inside) w.set(x + a, y + b, z + c, b <= 0 ? B.LAVA : 0); else if (b <= 0 && !w.solid(x + a, y + b, z + c)) w.set(x + a, y + b, z + c, B.STONE);
+    }
+  };
+  for (let k = 0; k < 34; k++) { const x = r.int(18, S - 19), z = r.int(18, S - 19), y = r.int(6, 12), q = r.int(3, 5); if (free(x - q - 3, z - q - 3, x + q + 3, z + q + 3) && w.get(x, y + 5, z) === B.STONE) lake(x, y, z, q, false); }
+  for (let k = 0, n = 0; k < 400 && n < 5; k++) {
+    const x = r.int(26, S - 27), z = r.int(26, S - 27), q = r.int(2, 3), y = w.top(x, z, SEA + 30) - 1; if (y <= SEA + 1 || !free(x - 9, z - 9, x + 9, z + 9)) continue; let flat = true;
+    for (let c = -q - 1; c <= q + 1 && flat; c++) for (let a = -q - 1; a <= q + 1; a++) { const t = w.top(x + a, z + c, SEA + 30) - 1, id = w.get(x + a, t, z + c); if (Math.abs(t - y) > 1 || ![B.GRASS, B.SAND, B.STONE, B.DIRT, B.SNOWY_GRASS].includes(id as never)) { flat = false; break; } }
+    if (flat) { lake(x, y - 1, z, q, true); n++; }
+  }
+}

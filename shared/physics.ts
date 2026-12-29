@@ -1,4 +1,4 @@
-import { B, BLOCKS, SOLID } from './blocks.ts';
+import { B, BLOCKS, LIQ, SOLID, SPILL } from './blocks.ts';
 import type { World } from './world.ts';
 
 export const WIDTH = 0.6, HEIGHT = 1.8, EYE = 1.62, EYE_SNEAK = 1.4;
@@ -8,11 +8,11 @@ const H = WIDTH / 2, EPS = 1e-4;
 
 export interface Body {
   x: number; y: number; z: number; vx: number; vy: number; vz: number;
-  ground: boolean; water: boolean; sneak: boolean; fly: boolean;
+  ground: boolean; water: boolean; lava: boolean; sneak: boolean; fly: boolean;
   /** Bloque bajo los pies tras el último paso. */
   under: number;
 }
-export const newBody = (x = 0, y = 0, z = 0): Body => ({ x, y, z, vx: 0, vy: 0, vz: 0, ground: false, water: false, sneak: false, fly: false, under: 0 });
+export const newBody = (x = 0, y = 0, z = 0): Body => ({ x, y, z, vx: 0, vy: 0, vz: 0, ground: false, water: false, lava: false, sneak: false, fly: false, under: 0 });
 export interface Input { fwd: number; side: number; jump: boolean; sneak: boolean; sprint: boolean; yaw: number }
 
 /** ¿La caja choca con algún bloque sólido? */
@@ -55,18 +55,26 @@ function sweep(w: World, b: Body, axis: 'x' | 'y' | 'z', d: number, h: number): 
   return s * done;
 }
 
+/** Hacia dónde empuja la corriente en una celda de agua o lava: vector unitario o cero. */
+export function current(w: World, x: number, y: number, z: number): [number, number] {
+  const id = w.get(x, y, z), k = LIQ[id]!, own = SPILL[id]! & 7; let fx = 0, fz = 0; if (!k) return [0, 0];
+  for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) { const n = w.get(x + a, y, z + b); if (LIQ[n] === k) { const d = (SPILL[n]! & 7) - own; fx += a * d; fz += b * d; } else if (!SOLID[n] && LIQ[w.get(x + a, y - 1, z + b)] === k) { fx += a; fz += b; } }
+  const l = Math.hypot(fx, fz); return l ? [fx / l, fz / l] : [0, 0];
+}
+
 /** Un paso de física. El cliente lo ejecuta a 60 Hz; el servidor lo reutiliza para criaturas y pruebas. */
 export function step(w: World, b: Body, inp: Input, dt: number, speedMul = 1): void {
   b.sneak = inp.sneak && !b.fly;
-  const feet = w.get(Math.floor(b.x), Math.floor(b.y + 0.3), Math.floor(b.z));
-  b.water = feet === B.WATER;
+  const cx = Math.floor(b.x), cy = Math.floor(b.y + 0.3), cz = Math.floor(b.z), liq = LIQ[w.get(cx, cy, cz)]!;
+  b.water = liq > 0; b.lava = liq === 2;
   let max = b.fly ? FLY * (inp.sprint ? 1.6 : 1) : b.sneak ? SNEAK : inp.sprint ? (b.ground ? SPRINT : SPRINT_AIR) : WALK;
-  if (b.water && !b.fly) max *= 0.55;
+  if (b.water && !b.fly) max *= b.lava ? 0.32 : 0.55; else if (b.ground && b.under === B.SOUL_SAND) max *= 0.55;
   max *= speedMul;
   const len = Math.hypot(inp.fwd, inp.side) || 1, f = inp.fwd / len, s = inp.side / len;
   const sin = Math.sin(inp.yaw), cos = Math.cos(inp.yaw);
-  const tx = (-sin * f + cos * s) * max, tz = (-cos * f - sin * s) * max;
+  let tx = (-sin * f + cos * s) * max, tz = (-cos * f - sin * s) * max;
   const moving = !!(inp.fwd || inp.side);
+  if (liq && !b.fly) { const c = current(w, cx, cy, cz), q = b.lava ? 0.5 : 1.5; tx += c[0] * q; tz += c[1] * q; }
   // En el aire se conserva la inercia (empujones, almohadillas de salto).
   const acc = b.fly ? 9 : b.ground ? (b.under === B.ICE ? 2.5 : 16) : moving ? 4.5 : 0.9;
   const k = 1 - Math.exp(-acc * dt);
@@ -76,7 +84,7 @@ export function step(w: World, b: Body, inp: Input, dt: number, speedMul = 1): v
     const ty = ((inp.jump ? 1 : 0) - (inp.sneak ? 1 : 0)) * 9;
     b.vy += (ty - b.vy) * (1 - Math.exp(-10 * dt));
   } else if (b.water) {
-    b.vy += (((inp.jump ? 4.2 : -2.2)) - b.vy) * (1 - Math.exp(-5 * dt));
+    b.vy += ((inp.jump ? (b.lava ? 2.4 : 4.2) : b.lava ? -1.2 : -2.2) - b.vy) * (1 - Math.exp(-5 * dt));
     // Impulso para salir del agua al tocar una orilla.
     if (inp.jump && moving && bodyCollides(w, b.x + Math.sign(tx) * 0.1, b.y, b.z + Math.sign(tz) * 0.1)) b.vy = Math.max(b.vy, 6);
   } else {

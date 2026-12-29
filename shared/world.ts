@@ -1,4 +1,4 @@
-import { B, BLOCKS, OPAQUE, SOLID, hasFront, turned } from './blocks.ts';
+import { B, BASE, BLOCKS, LIQ, OPAQUE, SOLID, SPILL, hasFront, turned } from './blocks.ts';
 import type { Rng } from './rng.ts';
 
 export interface Hit { x: number; y: number; z: number; nx: number; ny: number; nz: number; dist: number; id: number }
@@ -85,8 +85,8 @@ export class World {
   }
 }
 
-/** Trazado de rayo voxel exacto (Amanatides & Woo), con cajas parciales. */
-export function raycast(w: World, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, solidOnly = false): Hit | null {
+/** Trazado de rayo voxel exacto (Amanatides & Woo), con cajas parciales. `wet` se detiene también en las fuentes de agua y lava. */
+export function raycast(w: World, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, solidOnly = false, wet = false): Hit | null {
   let x = Math.floor(ox), y = Math.floor(oy), z = Math.floor(oz);
   const sx = Math.sign(dx), sy = Math.sign(dy), sz = Math.sign(dz);
   const tdx = Math.abs(1 / dx), tdy = Math.abs(1 / dy), tdz = Math.abs(1 / dz);
@@ -96,7 +96,7 @@ export function raycast(w: World, ox: number, oy: number, oz: number, dx: number
   let nx = 0, ny = 0, nz = 0, t = 0;
   while (t <= max) {
     const id = w.get(x, y, z), b = BLOCKS[id]!;
-    if (id && b.shape !== 'none' && id !== B.WATER && id !== B.PORTAL && (!solidOnly || b.solid)) {
+    if (id && b.shape !== 'none' && (LIQ[id] ? wet && !SPILL[id] : BASE[id] !== B.PORTAL) && (!solidOnly || b.solid)) {
       if (b.shape === 'box' || b.shape === 'cross') {
         const q = b.shape === 'cross' ? CROSS : b.box;
         const h = rayBox(ox, oy, oz, dx, dy, dz, x + q[0], y + q[1], z + q[2], x + q[3], y + q[4], z + q[5]);

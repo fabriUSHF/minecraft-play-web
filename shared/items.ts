@@ -1,6 +1,8 @@
 import { B, BLOCKS, SOLID, WOOL, wool, type Tool } from './blocks.ts';
 
-export type ItemKind = 'block' | 'tool' | 'food' | 'bow' | 'throw' | 'armor' | 'material' | 'special';
+import type { Extra } from './enchants.ts';
+
+export type ItemKind = 'block' | 'gear' | 'tool' | 'food' | 'bow' | 'throw' | 'armor' | 'material' | 'special';
 export interface ItemDef {
   id: number; key: string; name: string; kind: ItemKind; stack: number;
   damage: number;
@@ -11,8 +13,8 @@ export interface ItemDef {
   /** Forma del icono y paleta [claro, base, oscuro]. */
   icon: string; pal: [string, string, string];
 }
-/** Una casilla de inventario: [id, cantidad] o null. */
-export type Slot = [id: number, n: number] | null;
+/** Una casilla de inventario: [id, cantidad, desgaste y encantamientos] o null. */
+export type Slot = [id: number, n: number, x?: Extra] | null;
 export const INV_SIZE = 36;
 
 export const ITEMS = new Map<number, ItemDef>();
@@ -27,7 +29,7 @@ const TIER = {
   pearl: ['#8ff0d8', '#2a8f7d', '#0b4a44'], fire: ['#ffe08a', '#f28a1c', '#a1330b'],
   rawmeat: ['#f0958a', '#d1564f', '#8f2f2e'], rot: ['#b98a5a', '#8a5a3a', '#5a6a35'], wheat: ['#f2dc7a', '#d6b23c', '#8f6d1e'],
   powder: ['#9a9a9a', '#6b6b6b', '#3d3d3d'], silk: ['#ffffff', '#dcdfe4', '#a4a9b2'],
-  bone: ['#ffffff', '#e6e2cf', '#9a967f'], purple: ['#e2a5ff', '#a04be0', '#5a1c8c'],
+  bone: ['#ffffff', '#e6e2cf', '#9a967f'], lapis: ['#6d93f0', '#2f55c4', '#17307d'], flint: ['#6b6d72', '#3b3d42', '#1c1d20'], blaze: ['#ffe36b', '#f0a01c', '#a85a0a'], purple: ['#e2a5ff', '#a04be0', '#5a1c8c'],
 } satisfies Record<string, [string, string, string]>;
 type Pal = keyof typeof TIER;
 
@@ -93,6 +95,16 @@ export const I = {
   WOOD_HOE: item(307, 'wood_hoe', 'Azada de madera', 'tool', 'hoe', 'wood'),
   IRON_HOE: item(308, 'iron_hoe', 'Azada de hierro', 'tool', 'hoe', 'iron'),
   DIAMOND_AXE: item(309, 'diamond_axe', 'Hacha de diamante', 'tool', 'axe', 'diamond', { damage: 6, tool: 'axe', speed: 8 }),
+  BUCKET: item(311, 'bucket', 'Cubo', 'gear', 'bucket', 'iron', { stack: 16 }),
+  WATER_BUCKET: item(312, 'water_bucket', 'Cubo de agua', 'gear', 'bucket_water', 'iron'),
+  LAVA_BUCKET: item(313, 'lava_bucket', 'Cubo de lava', 'gear', 'bucket_lava', 'iron'),
+  FLINT: item(314, 'flint', 'Pedernal', 'material', 'flint', 'flint'),
+  FLINT_STEEL: item(315, 'flint_steel', 'Mechero', 'gear', 'flint_steel', 'iron'),
+  LAPIS: item(316, 'lapis', 'Lapislázuli', 'material', 'lump', 'lapis'),
+  QUARTZ: item(317, 'quartz_gem', 'Cuarzo del Nether', 'material', 'shard', 'snow'),
+  BLAZE_ROD: item(318, 'blaze_rod', 'Vara de blaze', 'material', 'rod', 'blaze'),
+  BOOK: item(319, 'book', 'Libro', 'material', 'book', 'leather'),
+  MAGIC_BOOK: item(320, 'magic_book', 'Libro encantado', 'gear', 'book', 'purple'),
   STONE_SHOVEL: item(310, 'stone_shovel', 'Pala de piedra', 'tool', 'shovel', 'stone', { damage: 2, tool: 'shovel', speed: 4 }),
 };
 
@@ -100,23 +112,30 @@ export const itemDef = (id: number) => ITEMS.get(id);
 export const maxStack = (id: number) => ITEMS.get(id)?.stack ?? 64;
 export const isPlaceable = (id: number) => id > 0 && id < 256 && (SOLID[id] === 1 || BLOCKS[id]!.shape !== 'none') && ITEMS.has(id);
 
-/** Segundos que cuesta romper un bloque con el objeto en mano. */
-export function digTime(block: number, held: number): number {
+/** Usos que aguanta cada objeto (solo se gastan en Supervivencia). */
+export const WEAR = new Map<number, number>([
+  ...[I.WOOD_SWORD, I.WOOD_PICK, I.WOOD_AXE, I.WOOD_SHOVEL, I.WOOD_HOE].map((i) => [i, 60] as const), ...[I.STONE_SWORD, I.STONE_PICK, I.STONE_AXE, I.STONE_SHOVEL].map((i) => [i, 132] as const),
+  ...[I.IRON_SWORD, I.IRON_PICK, I.IRON_AXE, I.IRON_SHOVEL, I.IRON_HOE].map((i) => [i, 251] as const), ...[I.DIAMOND_SWORD, I.DIAMOND_PICK, I.DIAMOND_AXE, I.DIAMOND_SHOVEL].map((i) => [i, 1562] as const),
+  [I.GOLD_PICK, 90], [I.SHEARS, 238], [I.BOW, 385], [I.FLINT_STEEL, 65], [I.LEATHER_ARMOR, 80], [I.CHAIN_ARMOR, 240], [I.IRON_ARMOR, 260], [I.DIAMOND_ARMOR, 530],
+]);
+
+/** Segundos que cuesta romper un bloque con el objeto en mano y su nivel de Eficiencia. */
+export function digTime(block: number, held: number, eff = 0): number {
   const b = BLOCKS[block]!;
   if (!Number.isFinite(b.hard)) return Infinity;
   const it = ITEMS.get(held);
-  const speed = it?.speed && it.tool === b.tool ? it.speed : 1;
+  const speed = it?.speed && it.tool === b.tool ? it.speed + (eff ? eff * eff + 1 : 0) : 1;
   const t = b.hard / speed;
   return t < 0.06 ? 0 : t;
 }
 
 const PICKS = new Map<number, number>([[I.WOOD_PICK, 1], [I.GOLD_PICK, 1], [I.STONE_PICK, 2], [I.IRON_PICK, 3], [I.DIAMOND_PICK, 4]]);
 /** Nivel de pico que hace falta para que un bloque suelte algo (solo en Supervivencia). */
-export const pickLevel = (block: number) => (block === B.OBSIDIAN ? 4 : block === B.DIAMOND_ORE || block === B.EMERALD_ORE || block === B.GOLD_ORE ? 3 : block === B.IRON_ORE ? 2 : BLOCKS[block]!.tool === 'pickaxe' ? 1 : 0);
+export const pickLevel = (block: number) => (block === B.OBSIDIAN ? 4 : block === B.DIAMOND_ORE || block === B.EMERALD_ORE || block === B.GOLD_ORE ? 3 : block === B.IRON_ORE || block === B.LAPIS_ORE ? 2 : BLOCKS[block]!.tool === 'pickaxe' ? 1 : 0);
 export const pickOf = (held: number) => PICKS.get(held) ?? 0;
 /** Lo que cuece un horno y los objetos que aguanta cada combustible. */
-export const SMELT = new Map<number, number>([[B.IRON_ORE, I.IRON], [B.GOLD_ORE, I.GOLD], [B.SAND, B.GLASS], [B.RED_SAND, B.GLASS], [B.COBBLE, B.STONE], [B.LOG, I.COAL], [B.SPRUCE_LOG, I.COAL], [B.BIRCH_LOG, I.COAL], [I.RAW_MEAT, I.STEAK], [B.STONE_BRICKS, B.MOSSY_BRICKS]]);
-export const FUEL = new Map<number, number>([[I.COAL, 8], [B.COAL_BLOCK, 80], [B.LOG, 1.5], [B.SPRUCE_LOG, 1.5], [B.BIRCH_LOG, 1.5], [B.PLANKS, 1.5], [B.SPRUCE_PLANKS, 1.5], [B.BIRCH_PLANKS, 1.5], [I.STICK, 0.5], [B.SAPLING, 0.5]]);
+export const SMELT = new Map<number, number>([[B.IRON_ORE, I.IRON], [B.GOLD_ORE, I.GOLD], [B.SAND, B.GLASS], [B.RED_SAND, B.GLASS], [B.COBBLE, B.STONE], [B.LOG, I.COAL], [B.SPRUCE_LOG, I.COAL], [B.BIRCH_LOG, I.COAL], [I.RAW_MEAT, I.STEAK], [B.STONE_BRICKS, B.MOSSY_BRICKS], [B.NETHERRACK, B.NETHER_BRICKS], [B.CRIMSON_STEM, I.COAL]]);
+export const FUEL = new Map<number, number>([[I.COAL, 8], [B.COAL_BLOCK, 80], [I.LAVA_BUCKET, 100], [I.BLAZE_ROD, 12], [B.LOG, 1.5], [B.SPRUCE_LOG, 1.5], [B.BIRCH_LOG, 1.5], [B.PLANKS, 1.5], [B.SPRUCE_PLANKS, 1.5], [B.BIRCH_PLANKS, 1.5], [I.STICK, 0.5], [B.SAPLING, 0.5]]);
 
 export interface Recipe { out: [number, number]; in: [number, number][]; table: boolean; only?: 'solo' | 'oneblock' }
 const r = (out: number, n: number, table: boolean, ...i: [number, number][]): Recipe => ({ out: [out, n], in: i, table });
@@ -148,5 +167,9 @@ solo(B.BED_RED, 1, true, [WOOL, 3], [B.PLANKS, 3]); solo(B.BED_BLUE, 1, true, [W
 solo(I.BOW, 1, true, [I.STICK, 3], [I.STRING, 3]); solo(I.ARROW, 4, true, [I.STICK, 1], [B.COBBLE, 1], [I.FEATHER, 1]); solo(WOOL, 1, false, [I.STRING, 4]);
 solo(B.TNT, 1, true, [I.POWDER, 5], [B.SAND, 4]); solo(B.JACK, 1, true, [B.PUMPKIN, 1], [B.TORCH, 1]); solo(B.COAL_BLOCK, 1, false, [I.COAL, 9]); solo(B.IRON_BLOCK, 1, true, [I.IRON, 9]); solo(B.GOLD_BLOCK, 1, true, [I.GOLD, 9]); solo(B.DIAMOND_BLOCK, 1, true, [I.DIAMOND, 9]);
 solo(B.STONE_SLAB, 6, true, [B.STONE, 3]); solo(B.SANDSTONE, 1, false, [B.SAND, 4]); solo(B.BOOKSHELF, 1, true, [B.PLANKS, 6], [I.HIDE, 3]); solo(wool('red'), 1, false, [WOOL, 1], [B.POPPY, 1]); solo(wool('yellow'), 1, false, [WOOL, 1], [B.DANDELION, 1]); solo(wool('blue'), 1, false, [WOOL, 1], [B.CORNFLOWER, 1]);
+solo(I.BUCKET, 1, true, [I.IRON, 3]); solo(I.FLINT_STEEL, 1, false, [I.IRON, 1], [I.FLINT, 1]); solo(I.BOOK, 1, false, [I.HIDE, 1], [I.FEATHER, 1]);
+solo(B.ENCHANTING, 1, true, [I.BOOK, 1], [I.DIAMOND, 2], [B.OBSIDIAN, 4]); solo(B.ANVIL, 1, true, [B.IRON_BLOCK, 1], [I.IRON, 4]);
+solo(B.CRIMSON_PLANKS, 4, false, [B.CRIMSON_STEM, 1]); solo(B.PLANKS, 1, false, [B.CRIMSON_PLANKS, 1]); solo(I.STICK, 4, false, [B.CRIMSON_PLANKS, 2]); solo(B.CRAFTING, 1, false, [B.CRIMSON_PLANKS, 4]);
+solo(B.QUARTZ, 1, false, [I.QUARTZ, 4]); solo(B.QUARTZ_SLAB, 6, true, [B.QUARTZ, 3]); solo(I.FIREBALL, 3, false, [I.BLAZE_ROD, 1], [I.COAL, 1], [I.POWDER, 1]); solo(I.ARROW, 4, true, [I.STICK, 1], [I.FLINT, 1], [I.FEATHER, 1]);
 /** ¿Se ofrece esta receta en el minijuego? */
 export const recipeIn = (q: Recipe, mode: string) => !q.only || q.only === mode;

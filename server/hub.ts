@@ -31,9 +31,9 @@ export class Hub implements RoomHost {
   // ------------------------------------------------------------ Supervivencia en solitario
   private readonly saving = new Map<number, Promise<void>>(); private readonly opening = new Set<number>();
   /** Los guardados de una misma cuenta van en fila: nunca se pisa uno nuevo con otro viejo. */
-  saveWorld(uid: number, data: Uint8Array | null, state: SoloState): Promise<void> {
+  saveWorld(uid: number, data: Uint8Array | null, state: SoloState, nether?: Uint8Array | null): Promise<void> {
     const json = JSON.stringify(state), day = state.day, s = this.sessions.get(uid); if (s) { s.me.solo = day; s.send({ t: 'me', me: { solo: day } }); }
-    const job = (this.saving.get(uid) ?? Promise.resolve()).catch(() => {}).then(async () => this.acc.saveWorld(uid, data && await pack(data, { level: 3 }), json, day));
+    const job = (this.saving.get(uid) ?? Promise.resolve()).catch(() => {}).then(async () => this.acc.saveWorld(uid, data && await pack(data, { level: 3 }), json, day, nether && await pack(nether, { level: 3 })));
     this.saving.set(uid, job); void job.catch(() => {}).then(() => { if (this.saving.get(uid) === job) this.saving.delete(uid); }); return job;
   }
   goal(s: Session, id: string, coins: number) { this.acc.goal(s.uid, id, coins).then((n) => { if (n === null) return; s.me.coins = n; s.me.xp += coins; s.send({ t: 'me', me: { coins: n, xp: s.me.xp } }); s.send({ t: 'toast', m: `Logro: +${coins} monedas`, k: 'coin' }); }).catch((e) => console.error('[logro]', e)); }

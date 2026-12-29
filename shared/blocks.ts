@@ -135,6 +135,22 @@ export const B = {
   WHEAT_0: def(116, 'wheat_0', 'Trigo recién sembrado', 0.05, 'grass', { ...plant, drop: 0, hidden: true }),
   WHEAT_1: def(117, 'wheat_1', 'Trigo verde', 0.05, 'grass', { ...plant, drop: 0, hidden: true }),
   WHEAT_2: def(118, 'wheat_2', 'Trigo maduro', 0.05, 'grass', { ...plant, drop: 0, hidden: true }),
+  LAVA: def(53, 'lava', 'Lava', Infinity, 'glass', { shape: 'box', box: px(0, 0, 0, 16, 14, 16), solid: false, opaque: false, light: 15 }),
+  LAPIS_ORE: def(168, 'lapis_ore', 'Mena de lapislázuli', 2.8, 'stone', { tool: 'pickaxe', drop: 316 }),
+  QUARTZ_ORE: def(169, 'quartz_ore', 'Mena de cuarzo', 1.8, 'stone', { tool: 'pickaxe', drop: 317 }),
+  NETHER_GOLD: def(170, 'nether_gold', 'Oro del Nether', 1.8, 'stone', { tool: 'pickaxe', drop: 285 }),
+  SOUL_SAND: def(171, 'soul_sand', 'Arena de almas', 0.7, 'sand', { tool: 'shovel' }),
+  NETHER_BRICKS: def(172, 'nether_bricks', 'Ladrillos del Nether', 2.6, 'stone', { tool: 'pickaxe' }),
+  NYLIUM: def(173, 'nylium', 'Necelio carmesí', 0.8, 'stone', { tex: ['nylium', 'nylium_side', 'netherrack'], tool: 'pickaxe', drop: 36 }),
+  CRIMSON_STEM: def(174, 'crimson_stem', 'Tallo carmesí', 1.8, 'wood', { tex: ['crimson_stem_top', 'crimson_stem', 'crimson_stem_top'], tool: 'axe' }),
+  WART_BLOCK: def(175, 'wart_block', 'Bloque de verruga', 0.9, 'wool', {}),
+  CRIMSON_ROOTS: def(176, 'crimson_roots', 'Raíces carmesí', 0.05, 'grass', plant),
+  PORTAL_X: def(177, 'portal_x', 'Portal del Nether', Infinity, 'glass', { tex: 'portal', shape: 'box', box: px(0, 0, 6, 16, 16, 10), solid: false, opaque: false, blend: true, light: 11, base: 70, hidden: true }),
+  PORTAL_Z: def(178, 'portal_z', 'Portal del Nether', Infinity, 'glass', { tex: 'portal', shape: 'box', box: px(6, 0, 0, 10, 16, 16), solid: false, opaque: false, blend: true, light: 11, base: 70, hidden: true }),
+  FIRE: def(179, 'fire', 'Fuego', 0.05, 'wool', { ...plant, light: 15, drop: 0, hidden: true }),
+  ENCHANTING: def(180, 'enchanting', 'Mesa de encantamientos', 4, 'stone', { tex: ['enchant_top', 'enchant_side', 'obsidian'], shape: 'box', box: px(0, 0, 0, 16, 12, 16), parts: [{ box: px(4, 13, 5, 12, 15, 11), tex: 'enchant_book' }], opaque: false, tool: 'pickaxe', light: 7 }),
+  ANVIL: def(181, 'anvil', 'Yunque', 4, 'stone', { tex: ['anvil_top', 'anvil', 'anvil'], shape: 'box', box: px(1, 9, 3, 15, 16, 13), parts: [{ box: px(2, 0, 2, 14, 4, 14), tex: 'anvil' }, { box: px(5, 4, 5, 11, 9, 11), tex: 'anvil' }], opaque: false, tool: 'pickaxe' }),
+  CRIMSON_PLANKS: def(182, 'crimson_planks', 'Tablones carmesí', 1.6, 'wood', { tool: 'axe' }),
   FURNACE_LIT: def(142, 'furnace_lit', 'Horno encendido', 2.6, 'stone', { tex: ['furnace_top', 'furnace_side', 'furnace_top'], front: 'furnace_lit', tool: 'pickaxe', light: 13, drop: 32, hidden: true }),
   BED_RED: def(112, 'bed_red', 'Cama roja', 0.4, 'wool', { tex: ['bed_red', 'bed_red_side', 'planks'], faces: bed('red'), shape: 'box', box: px(0, 0, 0, 16, 9, 16), opaque: false, drop: 0 }),
   BED_BLUE: def(113, 'bed_blue', 'Cama azul', 0.4, 'wool', { tex: ['bed_blue', 'bed_blue_side', 'planks'], faces: bed('blue'), shape: 'box', box: px(0, 0, 0, 16, 9, 16), opaque: false, drop: 0 }),
@@ -177,9 +193,21 @@ export const turned = (id: number, face: number) => TURNED.get(BLOCKS[id]!.base)
 export const toward = (id: number, yaw: number) => turned(id, Math.round(yaw / (Math.PI / 2)) & 3);
 export const hasFront = (id: number) => TURNED.has(BLOCKS[id]!.base);
 
+// Agua y lava en movimiento: un id por nivel. El 0 es la columna que cae; del 1 al 7, cada vez más lejos de la fuente.
+const HIGH = [0.875, 0.77, 0.66, 0.55, 0.44, 0.33, 0.22, 0.12], RUN = { 1: 150, 2: 160 } as const;
+for (const kind of [1, 2] as const) for (let d = 0; d < 8; d++) { const src = BLOCKS[kind === 1 ? B.WATER : B.LAVA]!; BLOCKS[RUN[kind] + d] = { ...src, id: RUN[kind] + d, hidden: true, box: [0, 0, 0, 1, HIGH[d]!, 1] }; }
+
 for (let i = 0; i < 256; i++) BLOCKS[i] ??= { ...BLOCKS[0]!, id: i };
 /** Id sin girar: cofre, horno y calabaza se comparan siempre con esto. */
 export const BASE = Uint8Array.from(BLOCKS, (b) => (b.base === 0 ? 0 : b.base));
+/** Líquido de cada id: 0 ninguno, 1 agua, 2 lava. */
+export const LIQ = Uint8Array.from(BLOCKS, (b) => (b.id && b.base === B.WATER ? 1 : b.id && b.base === B.LAVA ? 2 : 0));
+/** Distancia a la fuente: 0 es una fuente, 1 a 7 agua que corre y 8 una columna que cae. */
+export const SPILL = Uint8Array.from(BLOCKS, (b) => (!LIQ[b.id] || b.id === B.WATER || b.id === B.LAVA ? 0 : (b.id % 10) || 8));
+export const liquid = (kind: number, d: number) => (d === 0 ? (kind === 1 ? B.WATER : B.LAVA) : RUN[kind as 1 | 2] + (d & 7));
+/** Altura de la superficie del líquido dentro de su bloque. */
+export const brim = (id: number) => HIGH[SPILL[id]! & 7]!;
+export const isPortal = (id: number) => id === B.PORTAL_X || id === B.PORTAL_Z;
 /** Tablas planas para los bucles calientes (física, mallado). */
 export const SOLID = Uint8Array.from(BLOCKS, (b) => (b.solid ? 1 : 0));
 export const OPAQUE = Uint8Array.from(BLOCKS, (b) => (b.opaque ? 1 : 0));

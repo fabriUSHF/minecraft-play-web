@@ -74,4 +74,6 @@ create table if not exists worlds (
   best integer not null default 1,
   updated_at timestamptz not null default now()
 );
+-- El Nether de cada mundo, si ya se ha pisado. Se añade aparte para no tocar los mundos que ya existían.
+alter table worlds add column if not exists nether bytea;
 create index if not exists parkour_rank on parkour(course, ms);

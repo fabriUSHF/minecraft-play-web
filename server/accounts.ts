@@ -58,10 +58,12 @@ export class Accounts {
     return { id: u.id, name: u.name, coins: u.coins, xp: u.xp, look: u.look, owned: own.map((o) => o.item), created: new Date(u.created_at).toISOString(), solo: u.day ?? 0 };
   }
   // --- Mundo de Supervivencia: uno por cuenta. ---
-  async world(uid: number): Promise<{ data: Uint8Array; state: SoloState } | null> { const [w] = await this.db.q('select data, state from worlds where user_id=$1', [uid]); return w ? { data: w.data, state: w.state } : null; }
-  async saveWorld(uid: number, data: Uint8Array | null, state: string, day: number) {
-    if (data) await this.db.q('insert into worlds(user_id, data, state, day, best) values ($1,$2,$3,$4,$4) on conflict (user_id) do update set data=excluded.data, state=excluded.state, day=excluded.day, best=greatest(worlds.best, excluded.day), updated_at=now()', [uid, data, state, day]);
-    else await this.db.q('update worlds set state=$2, day=$3, best=greatest(best, $3), updated_at=now() where user_id=$1', [uid, state, day]);
+  async world(uid: number): Promise<{ data: Uint8Array; state: SoloState; nether: Uint8Array | null } | null> { const [w] = await this.db.q('select data, state, nether from worlds where user_id=$1', [uid]); return w ? { data: w.data, state: w.state, nether: w.nether ?? null } : null; }
+  /** Sin `data` o sin `nether` (undefined) se conservan los que hay; `nether` null borra el de un mundo anterior. */
+  async saveWorld(uid: number, data: Uint8Array | null, state: string, day: number, nether?: Uint8Array | null) {
+    const keep = nether === undefined;
+    if (data) await this.db.q('insert into worlds(user_id, data, state, day, best, nether) values ($1,$2,$3,$4,$4,$5) on conflict (user_id) do update set data=excluded.data, state=excluded.state, day=excluded.day, best=greatest(worlds.best, excluded.day), nether=case when $6::boolean then worlds.nether else excluded.nether end, updated_at=now()', [uid, data, state, day, nether ?? null, keep]);
+    else await this.db.q('update worlds set state=$2, day=$3, best=greatest(best, $3), nether=case when $5::boolean then nether else $4::bytea end, updated_at=now() where user_id=$1', [uid, state, day, nether ?? null, keep]);
   }
   /** Premio de un logro. Queda anotado en la cuenta, así que empezar otro mundo no lo vuelve a pagar. */
   goal(uid: number, id: string, coins: number): Promise<number | null> {

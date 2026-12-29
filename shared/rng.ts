@@ -31,3 +31,8 @@ export function noise2(x: number, z: number, seed: number): number {
 }
 export const fbm = (x: number, z: number, seed: number) =>
   noise2(x, z, seed) * 0.55 + noise2(x * 2.1, z * 2.1, seed + 1) * 0.3 + noise2(x * 4.3, z * 4.3, seed + 2) * 0.15;
+/** Ruido de valor 3D suavizado en [0,1]. */
+export function noise3(x: number, y: number, z: number, seed: number): number {
+  const yi = Math.floor(y), f = y - yi, v = f * f * (3 - 2 * f), a = noise2(x, z, seed + yi * 131), b = noise2(x, z, seed + (yi + 1) * 131);
+  return a + (b - a) * v;
+}

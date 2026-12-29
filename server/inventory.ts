@@ -1,10 +1,13 @@
+import type { Extra } from '../shared/enchants.ts';
 import { INV_SIZE, itemDef, maxStack, RECIPES, type Slot } from '../shared/items.ts';
 
 /** Operaciones puras de inventario. Todas conservan el número total de objetos. */
 export const emptyInv = (n = INV_SIZE): Slot[] => Array<Slot>(n).fill(null);
 
-/** Añade objetos y devuelve los que no cupieron. */
-export function add(inv: Slot[], id: number, n: number): number {
+export const slot = (id: number, n: number, x?: Extra): NonNullable<Slot> => (x ? [id, n, x] : [id, n]);
+/** Añade objetos y devuelve los que no cupieron. Lo gastado o encantado no se apila: ocupa su propia casilla. */
+export function add(inv: Slot[], id: number, n: number, x?: Extra): number {
+  if (x) { const i = inv.indexOf(null); if (i < 0) return n; inv[i] = [id, n, x]; return 0; }
   const max = maxStack(id);
   for (const s of inv) if (s && s[0] === id && s[1] < max && n > 0) { const k = Math.min(max - s[1], n); s[1] += k; n -= k; }
   for (let i = 0; i < inv.length && n > 0; i++) if (!inv[i]) { const k = Math.min(max, n); inv[i] = [id, k]; n -= k; }
@@ -22,8 +25,8 @@ export function move(from: Slot[], a: number, to: Slot[], b: number, half = fals
   const s = from[a], d = to[b];
   if (!s) return false;
   const n = half ? Math.ceil(s[1] / 2) : s[1];
-  if (!d) { to[b] = [s[0], n]; }
-  else if (d[0] === s[0] && maxStack(s[0]) > 1) { const k = Math.min(n, maxStack(s[0]) - d[1]); if (!k) return false; d[1] += k; s[1] -= k; if (!s[1]) from[a] = null; return true; }
+  if (!d) { to[b] = slot(s[0], n, s[2]); }
+  else if (d[0] === s[0] && !d[2] && !s[2] && maxStack(s[0]) > 1) { const k = Math.min(n, maxStack(s[0]) - d[1]); if (!k) return false; d[1] += k; s[1] -= k; if (!s[1]) from[a] = null; return true; }
   else { if (half) return false; from[a] = d; to[b] = s; return true; }
   s[1] -= n; if (!s[1]) from[a] = null;
   return true;
@@ -32,7 +35,7 @@ export function move(from: Slot[], a: number, to: Slot[], b: number, half = fals
 export function quick(from: Slot[], a: number, to: Slot[] | null): boolean {
   if (!valid(from, a) || !from[a]) return false;
   const s = from[a]!;
-  if (to) { const left = add(to, s[0], s[1]); if (left === s[1]) return false; from[a] = left ? [s[0], left] : null; return true; }
+  if (to) { const left = add(to, s[0], s[1], s[2]); if (left === s[1]) return false; from[a] = left ? slot(s[0], left, s[2]) : null; return true; }
   const [lo, hi] = a < 9 ? [9, from.length] : [0, 9];
   for (let i = lo; i < hi; i++) if (!from[i]) { from[i] = s; from[a] = null; return true; }
   return false;

@@ -1,9 +1,10 @@
 import type { Look } from './cosmetics.ts';
+import type { Extra } from './enchants.ts';
 import type { Slot } from './items.ts';
 import type { GameId, ModeId } from './modes.ts';
 
 export const TICK = 20;
-export const F = { SNEAK: 1, SPRINT: 2, GROUND: 4, USING: 8, HIDDEN: 16, FLY: 32 } as const;
+export const F = { SNEAK: 1, SPRINT: 2, GROUND: 4, USING: 8, HIDDEN: 16, FLY: 32, FIRE: 64 } as const;
 
 // ---------- Cliente → servidor ----------
 export type InvSpace = 'i' | 'c';
@@ -20,7 +21,7 @@ export type C2S =
   | { t: 'block'; x: number; y: number; z: number }
   | { t: 'npc'; id: string }
   | { t: 'inv'; op: 'move' | 'quick' | 'drop' | 'creative' | 'half'; from?: InvSpace; a?: number; to?: InvSpace; b?: number; all?: boolean; item?: number }
-  | { t: 'close' } | { t: 'craft'; i: number } | { t: 'buy'; i: number } | { t: 'vote'; n: number }
+  | { t: 'close' } | { t: 'craft'; i: number } | { t: 'enchant'; i: number } | { t: 'buy'; i: number } | { t: 'vote'; n: number }
   | { t: 'emote'; k: number } | { t: 'spec'; d: number } | { t: 'pause'; on: boolean }
   | { t: 'friend'; op: 'add' | 'accept' | 'decline' | 'remove'; name: string }
   | { t: 'party'; op: 'invite' | 'accept' | 'leave' | 'kick'; name?: string }
@@ -35,7 +36,7 @@ export interface EntInfo {
 }
 export interface Label { x: number; y: number; z: number; text: string; color?: string; size?: number; id?: string }
 export interface NpcInfo { id: string; name: string; sub?: string; x: number; y: number; z: number; yaw: number; look: Look }
-export interface Env { sky: 'day' | 'sunset' | 'night' | 'end'; fog: number; ambient?: number; music?: string; /** Altura del mar que rodea el mapa hasta el horizonte. */ sea?: number; /** El cielo sigue la hora que manda el servidor. */ cycle?: boolean }
+export interface Env { sky: 'day' | 'sunset' | 'night' | 'end' | 'nether'; fog: number; ambient?: number; music?: string; /** Altura del mar que rodea el mapa hasta el horizonte. */ sea?: number; /** El cielo sigue la hora que manda el servidor. */ cycle?: boolean }
 export interface RoomInfo {
   id: string; code: string; mode: ModeId; priv: boolean; variant?: string; host: string; state: RoomState;
   size: [number, number, number]; env: Env; you: number; spawn: [number, number, number, number];
@@ -52,6 +53,8 @@ export interface Me {
   /** Día por el que va su mundo de Supervivencia; 0 si no tiene. */
   solo: number;
 }
+/** `need` niveles para poder elegirla, `cost` niveles que gasta. */
+export interface Offer { text: string; need: number; cost: number; lapis: number; ok: boolean; out?: Slot }
 export interface Sidebar { title: string; lines: string[] }
 
 export type S2C =
@@ -65,9 +68,11 @@ export type S2C =
   | { t: 'set'; b: number[] }
   | { t: 'tp'; seq: number; x: number; y: number; z: number; yaw?: number; pitch?: number }
   | { t: 'vel'; x: number; y: number; z: number }
-  | { t: 'inv'; s: Slot[]; armor: number }
+  | { t: 'inv'; s: Slot[]; armor: number; ax?: Extra }
   | { t: 'slot'; n: number }
-  | { t: 'hp'; hp: number; abs: number; hurt?: boolean; food?: number; air?: number }
+  | { t: 'hp'; hp: number; abs: number; hurt?: boolean; food?: number; air?: number; fire?: boolean; /** Nivel de experiencia de Supervivencia y avance hasta el siguiente (0 a 1). */ lv?: number; xp?: number }
+  /** Lo que ofrecen la mesa de encantamientos o el yunque con lo que hay dentro. */
+  | { t: 'offers'; l: Offer[] }
   /** Hora del día (0 amanece, 0,5 anochece) y segundos que dura un día. */
   | { t: 'time'; v: number; len: number; day: number } | { t: 'dream' }
   | { t: 'furnace'; burn: number; cook: number }
@@ -83,7 +88,7 @@ export type S2C =
   | { t: 'shot'; id: number; k: string; x: number; y: number; z: number; vx: number; vy: number; vz: number; by: number }
   | { t: 'unshot'; id: number }
   | { t: 'drop'; d: DropInfo } | { t: 'undrop'; id: number; by?: number }
-  | { t: 'open'; k: 'chest' | 'shop' | 'craft' | 'menu' | 'furnace'; title: string; s?: Slot[]; shop?: ShopRow[]; mode?: string }
+  | { t: 'open'; k: 'chest' | 'shop' | 'craft' | 'menu' | 'furnace' | 'enchant' | 'anvil'; title: string; s?: Slot[]; shop?: ShopRow[]; mode?: string }
   | { t: 'chest'; s: Slot[] } | { t: 'shut' }
   | { t: 'labels'; l: Label[] }
   | { t: 'zone'; x: number; z: number; r: number } 
